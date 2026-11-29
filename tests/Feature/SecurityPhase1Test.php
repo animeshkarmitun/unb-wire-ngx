@@ -6,6 +6,7 @@ use App\Events\StoryPublished;
 use App\Livewire\Admin\ApPhotoManager;
 use App\Livewire\Admin\DeliverySettings;
 use App\Livewire\Admin\NewsList;
+use App\Livewire\Admin\RolesManager;
 use App\Livewire\Admin\StoryView;
 use App\Models\Category;
 use App\Models\Client;
@@ -65,6 +66,11 @@ class SecurityPhase1Test extends TestCase
         $this->actingAs($inactive)
             ->get('/admin')
             ->assertRedirect(route('login'));
+        $this->assertGuest();
+
+        $this->actingAs($inactive)
+            ->getJson('/admin')
+            ->assertStatus(403);
         $this->assertGuest();
     }
 
@@ -408,6 +414,7 @@ class SecurityPhase1Test extends TestCase
             // Fresh unloaded relations
             $freshStory = Story::findOrFail($story->id);
             $event = new StoryPublished($freshStory);
+            $this->assertCount(1, $event->broadcastOn());
             $payload = $event->broadcastWith();
             $this->assertSame('National', $payload['category']);
             $this->assertSame($story->public_id, $payload['public_id']);
@@ -434,5 +441,79 @@ class SecurityPhase1Test extends TestCase
 
         $portalUser = ClientUser::where('client_id', $client->id)->firstOrFail();
         $this->assertFalse(Hash::check('password', $portalUser->password));
+    }
+
+    public function test_additional_phase1_guards_and_token_revocation(): void
+    {
+        // NetworkGuard public vs non-public IP checks (including IPv4-mapped IPv6 and CGNAT)
+        $this->assertTrue(NetworkGuard::isPublicIp('8.8.8.8'));
+        $this->assertFalse(NetworkGuard::isPublicIp('100.64.0.1'));
+        $this->assertFalse(NetworkGuard::isPublicIp('0.0.0.1'));
+        $this->assertFalse(NetworkGuard::isPublicIp('::ffff:127.0.0.1'));
+        NetworkGuard::assertSafeWebhookUrl('https://8.8.8.8/hook');
+
+        // MediaAsset::whereIdentifiers matches both numeric ID and ULID cleanly
+        $uploader = User::factory()->create(['status' => 'active']);
+        $a1 = MediaAsset::create([
+            'public_id' => (string) Str::ulid(),
+            'kind' => 'photo',
+            'status' => 'library',
+            'title' => 'First',
+            'caption' => 'C1',
+            'credit_line' => 'UNB',
+            'mime' => 'image/jpeg',
+            'size_bytes' => 10,
+            'checksum' => hash('sha256', 'a1'),
+            'storage_disk' => 's3',
+            'original_path' => 'originals/a1.jpg',
+            'derivatives' => [],
+            'uploaded_by' => $uploader->id,
+        ]);
+        $a2 = MediaAsset::create([
+            'public_id' => (string) Str::ulid(),
+            'kind' => 'photo',
+            'status' => 'library',
+            'title' => 'Second',
+            'caption' => 'C2',
+            'credit_line' => 'UNB',
+            'mime' => 'image/jpeg',
+            'size_bytes' => 10,
+            'checksum' => hash('sha256', 'a2'),
+            'storage_disk' => 's3',
+            'original_path' => 'originals/a2.jpg',
+            'derivatives' => [],
+            'uploaded_by' => $uploader->id,
+        ]);
+        $foundIds = MediaAsset::whereIdentifiers([$a1->id, $a2->public_id])->pluck('id')->all();
+        $this->assertCount(2, $foundIds);
+        $this->assertEqualsCanonicalizing([$a1->id, $a2->id], $foundIds);
+
+        // PortalProfileController::updatePassword revokes all other Sanctum tokens
+        $client = Client::factory()->create(['status' => 'active']);
+        $portalUser = ClientUser::factory()->create([
+            'client_id' => $client->id,
+            'status' => 'active',
+            'password' => Hash::make('CurrentPass123!'),
+        ]);
+        $currentToken = $portalUser->createToken('current')->plainTextToken;
+        $portalUser->createToken('other-session');
+        $this->assertSame(2, $portalUser->tokens()->count());
+
+        $this->patchJson('/api/v1/portal/password', [
+            'current_password' => 'CurrentPass123!',
+            'password' => 'UpdatedPass123!',
+            'password_confirmation' => 'UpdatedPass123!',
+        ], [
+            'Authorization' => 'Bearer '.$currentToken,
+        ])->assertOk();
+        $this->assertSame(1, $portalUser->tokens()->count());
+
+        // RolesManager::saveRole denies non-settings-edit staff
+        $editorRole = Role::where('name', 'Editor')->firstOrFail();
+        $editor = User::factory()->create(['role_id' => $editorRole->id, 'status' => 'active']);
+        Livewire::actingAs($editor)
+            ->test(RolesManager::class)
+            ->call('saveRole')
+            ->assertForbidden();
     }
 }
