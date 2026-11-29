@@ -4,6 +4,8 @@ namespace Tests\Feature\Api;
 
 use App\Models\Category;
 use App\Models\Client;
+use App\Models\ClientPackage;
+use App\Models\Package;
 use App\Models\Story;
 use App\Models\User;
 use App\Services\ApiKeyService;
@@ -23,6 +25,15 @@ class FeedCacheInvalidationTest extends TestCase
     {
         parent::setUp();
         $client = Client::factory()->create();
+        $pkg = Package::factory()->create([
+            'entitlement_filter' => ['languages' => ['en', 'bn'], 'category_ids' => null, 'media_kinds' => ['photo', 'video']],
+        ]);
+        ClientPackage::create([
+            'client_id' => $client->id,
+            'package_id' => $pkg->id,
+            'status' => 'active',
+            'starts_at' => now()->subDay(),
+        ]);
         [, $raw] = app(ApiKeyService::class)->issue($client, 'cache-test', ['feed:read']);
         $this->auth = ['Authorization' => 'Bearer '.$raw];
     }

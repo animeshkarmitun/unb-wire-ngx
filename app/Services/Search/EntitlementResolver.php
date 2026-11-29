@@ -12,27 +12,44 @@ class EntitlementResolver
     {
         $rows = $this->currentRows($client);
 
+        if ($rows->isEmpty()) {
+            return [
+                'languages' => [],
+                'category_ids' => [],
+                'media_kinds' => [],
+            ];
+        }
+
         $langs = [];
         $cats = [];
+        $hasUnrestrictedCats = false;
         $media = [];
+        $hasUnrestrictedMedia = false;
 
         foreach ($rows as $r) {
             $f = is_string($r->entitlement_filter) ? json_decode($r->entitlement_filter, true) : $r->entitlement_filter;
+            if (! is_array($f)) {
+                continue;
+            }
             if (! empty($f['languages'])) {
                 $langs = array_merge($langs, (array) $f['languages']);
             }
-            if (! empty($f['category_ids'])) {
+            if (array_key_exists('category_ids', $f) && $f['category_ids'] !== null) {
                 $cats = array_merge($cats, (array) $f['category_ids']);
+            } else {
+                $hasUnrestrictedCats = true;
             }
-            if (! empty($f['media_kinds'])) {
+            if (array_key_exists('media_kinds', $f) && $f['media_kinds'] !== null) {
                 $media = array_merge($media, (array) $f['media_kinds']);
+            } else {
+                $hasUnrestrictedMedia = true;
             }
         }
 
         return [
-            'languages' => array_values(array_unique($langs)) ?: ['en', 'bn'],
-            'category_ids' => $cats ? array_values(array_unique($cats)) : null,
-            'media_kinds' => $media ? array_values(array_unique($media)) : null,
+            'languages' => array_values(array_unique($langs)),
+            'category_ids' => ($hasUnrestrictedCats || $cats === []) ? null : array_values(array_unique($cats)),
+            'media_kinds' => $hasUnrestrictedMedia ? null : array_values(array_unique($media)),
         ];
     }
 
@@ -70,6 +87,7 @@ class EntitlementResolver
             ->join('packages', 'packages.id', '=', 'client_packages.package_id')
             ->where('client_packages.client_id', $client->id)
             ->where('client_packages.status', 'active')
+            ->where('packages.status', 'active')
             ->where(function ($q) {
                 $q->whereNull('client_packages.ends_at')->orWhere('client_packages.ends_at', '>', now());
             })
@@ -116,23 +134,19 @@ class EntitlementResolver
 
     public function compileMeiliFilter(Client $client): string
     {
-        $e = $this->forClient($client);
-        $langs = implode(', ', $e['languages']);
-        $filter = "language IN [{$langs}]";
-        if (! empty($e['category_ids'])) {
-            $ids = implode(', ', $e['category_ids']);
-            $filter .= " AND category_id IN [{$ids}]";
-        }
-
-        return $filter;
+        return $this->compileMeiliFilterFromEntitlement($this->forClient($client));
     }
 
     public function compileMeiliFilterFromEntitlement(array $entitlement): string
     {
-        $langs = implode(', ', $entitlement['languages'] ?? ['en']);
-        $filter = "language IN [{$langs}]";
+        $langs = array_values(array_filter((array) ($entitlement['languages'] ?? []), fn ($l) => is_string($l) && preg_match('/^[a-z]{2,5}$/', $l)));
+        if ($langs === []) {
+            return 'id = "__none__"';
+        }
+
+        $filter = 'language IN ['.implode(', ', $langs).']';
         if (! empty($entitlement['category_ids'])) {
-            $ids = implode(', ', $entitlement['category_ids']);
+            $ids = implode(', ', array_map('intval', (array) $entitlement['category_ids']));
             $filter .= " AND category_id IN [{$ids}]";
         }
 

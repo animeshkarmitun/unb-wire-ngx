@@ -18,7 +18,7 @@ Route::prefix('v1/portal')->group(function () {
     Route::post('/reset-password', [PortalAuthController::class, 'resetPassword'])->middleware('throttle:portal-reset-pw');
 });
 
-Route::prefix('v1/portal')->middleware('resolve.client')->group(function () {
+Route::prefix('v1/portal')->middleware('resolve.client:required')->group(function () {
     Route::post('/search-token', [PortalController::class, 'searchToken'])->middleware('throttle:portal-search-token');
     Route::get('/context', [PortalController::class, 'context'])->middleware('throttle:portal-session');
     Route::get('/feed', [PortalController::class, 'feed'])->middleware('throttle:portal-feed');
@@ -56,11 +56,11 @@ Route::prefix('v1')->group(function () {
     Route::get('/portal/story/{publicId}/download', [PortalController::class, 'download'])->middleware(['resolve.client:required', 'throttle:media-download']);
 });
 
-Route::middleware(['auth', 'throttle:staff-upload'])->group(function () {
+Route::middleware(['auth', 'active.staff', 'throttle:staff-upload'])->group(function () {
     Route::post('/uploads', [TusController::class, 'create']);
     Route::patch('/uploads/{id}', [TusController::class, 'patch']);
     Route::match(['head'], '/uploads/{id}', [TusController::class, 'head']);
-    Route::get('/media/{id}/presigned', [MediaController::class, 'presigned']);
+    Route::get('/media/{id}/presigned', [MediaController::class, 'presigned'])->middleware('rbac:media,view');
 });
 
-Route::middleware('auth:sanctum')->post('/ai/{kind}', [AiController::class, 'assist'])->middleware('throttle:ai-assist');
+Route::middleware(['auth:sanctum', 'active.staff'])->post('/ai/{kind}', [AiController::class, 'assist'])->middleware('throttle:ai-assist');

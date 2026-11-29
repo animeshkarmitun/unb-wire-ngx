@@ -57,15 +57,18 @@ class EntitlementResolverTest extends TestCase
         $p = Package::factory()->create(['entitlement_filter' => ['languages' => ['en']]]);
         DB::table('client_packages')->insert(['client_id' => $c->id, 'package_id' => $p->id, 'status' => 'active', 'starts_at' => now()->subMonth(), 'ends_at' => now()->subDay()]);
         $e = $this->resolver->forClient($c);
-        $this->assertEquals(['en', 'bn'], $e['languages']);
-        $this->assertNull($e['category_ids']);
+        $this->assertSame([], $e['languages']);
+        $this->assertSame([], $e['category_ids']);
+        $this->assertSame('id = "__none__"', $this->resolver->compileMeiliFilter($c));
     }
 
     public function test_no_packages_defaults(): void
     {
         $c = Client::factory()->create();
         $e = $this->resolver->forClient($c);
-        $this->assertEquals(['en', 'bn'], $e['languages']);
+        $this->assertSame([], $e['languages']);
+        $this->assertSame([], $e['category_ids']);
+        $this->assertSame([], $e['media_kinds']);
     }
 
     public function test_compile_from_entitlement(): void

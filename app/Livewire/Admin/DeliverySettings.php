@@ -10,10 +10,13 @@ use App\Models\Setting;
 use App\Services\ApiKeyService;
 use App\Services\Delivery\FtpDiskFactory;
 use App\Services\RbacService;
+use App\Support\NetworkGuard;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 use Livewire\Component;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -223,9 +226,11 @@ class DeliverySettings extends Component
             $apiCfg = $apiChan->config ?? [];
             $this->webhookUrl = $apiCfg['url'] ?? ($apiCfg['webhook'] ?? 'https://cms.dailystar.com/hooks/unb');
 
-            $secret = $apiCfg['signing_secret'] ?? 'whsec_dummy';
+            $secret = $apiCfg['signing_secret'] ?? '';
             $this->rawSigningSecret = $secret;
-            $this->maskedSigningSecret = str_repeat('•', max(0, strlen($secret) - 4)).substr($secret, -4);
+            $this->maskedSigningSecret = $secret !== ''
+                ? str_repeat('•', max(0, strlen($secret) - 4)).substr($secret, -4)
+                : '';
             $this->isSecretRevealed = false;
             $triggers = $apiCfg['triggers'] ?? [];
             $this->notifyBreaking = $triggers['breaking'] ?? true;
@@ -253,6 +258,8 @@ class DeliverySettings extends Component
     // ---- Auto-Push Actions ----
     public function togglePushMaster(): void
     {
+        app(RbacService::class)->assertCan(auth()->user(), 'distribution', 'edit');
+
         $this->pushMaster = ! $this->pushMaster;
 
         if ($this->selectedClientId) {
@@ -270,23 +277,30 @@ class DeliverySettings extends Component
 
     public function testConnection(): void
     {
+        app(RbacService::class)->assertCan(auth()->user(), 'distribution', 'edit');
+
         if (! $this->selectedClientId) {
             return;
         }
 
-        $channel = ClientChannel::firstOrCreate(
-            ['client_id' => $this->selectedClientId, 'type' => 'ftp'],
-            [
-                'status' => 'active',
-                'config' => [
-                    'host' => $this->sftpHost ?: 'ftp.dailystar.com',
-                    'port' => (int) ($this->sftpPort ?: 22),
-                    'username' => $this->sftpUser ?: 'unb-delivery',
-                    'auth_type' => 'sftp',
-                    'password' => 'secret',
-                ],
-            ]
-        );
+        $channel = ClientChannel::where('client_id', $this->selectedClientId)->where('type', 'ftp')->first();
+        if (! $channel) {
+            $this->dispatch('toast', message: 'Save FTP credentials before testing the connection');
+
+            return;
+        }
+
+        $host = (string) ($channel->config['host'] ?? $this->sftpHost);
+        $port = (int) ($channel->config['port'] ?? $this->sftpPort ?: 22);
+
+        try {
+            NetworkGuard::assertSafeHost($host, $port);
+        } catch (InvalidArgumentException $e) {
+            $this->testBtnText = '✗ Blocked';
+            $this->dispatch('toast', message: $e->getMessage());
+
+            return;
+        }
 
         $startTime = microtime(true);
 
@@ -329,8 +343,9 @@ class DeliverySettings extends Component
                 'failure_count' => $channel->failure_count + 1,
             ]);
 
+            Log::warning('Admin FTP connection test failed', ['client_id' => $this->selectedClientId, 'error' => $e->getMessage()]);
             $this->testBtnText = '✗ Failed';
-            $this->dispatch('toast', message: 'Connection failed: '.$e->getMessage());
+            $this->dispatch('toast', message: 'Connection failed. Check host, port, and credentials.');
         }
     }
 
@@ -341,7 +356,19 @@ class DeliverySettings extends Component
 
     public function saveCredentials(): void
     {
+        app(RbacService::class)->assertCan(auth()->user(), 'distribution', 'edit');
+
         if ($this->selectedClientId) {
+            if (trim($this->sftpHost) !== '') {
+                try {
+                    NetworkGuard::assertSafeHost($this->sftpHost, (int) ($this->sftpPort ?: 22));
+                } catch (InvalidArgumentException $e) {
+                    $this->dispatch('toast', message: $e->getMessage());
+
+                    return;
+                }
+            }
+
             $channel = ClientChannel::firstOrNew([
                 'client_id' => $this->selectedClientId,
                 'type' => 'ftp',
@@ -374,6 +401,8 @@ class DeliverySettings extends Component
 
     public function savePushSettings(): void
     {
+        app(RbacService::class)->assertCan(auth()->user(), 'distribution', 'edit');
+
         if ($this->selectedClientId) {
             $channel = ClientChannel::firstOrNew([
                 'client_id' => $this->selectedClientId,
@@ -428,6 +457,8 @@ class DeliverySettings extends Component
 
     public function confirmRegenerateKey(): void
     {
+        app(RbacService::class)->assertCan(auth()->user(), 'distribution', 'edit');
+
         if ($this->selectedClientId) {
             $client = Client::find($this->selectedClientId);
             if ($client) {
@@ -456,7 +487,19 @@ class DeliverySettings extends Component
 
     public function saveApiSettings(): void
     {
+        app(RbacService::class)->assertCan(auth()->user(), 'distribution', 'edit');
+
         if ($this->selectedClientId) {
+            if (trim($this->webhookUrl) !== '') {
+                try {
+                    NetworkGuard::assertSafeWebhookUrl($this->webhookUrl);
+                } catch (InvalidArgumentException $e) {
+                    $this->dispatch('toast', message: $e->getMessage());
+
+                    return;
+                }
+            }
+
             $channel = ClientChannel::firstOrNew([
                 'client_id' => $this->selectedClientId,
                 'type' => 'webhook',
@@ -482,6 +525,8 @@ class DeliverySettings extends Component
     // ---- Email Alert Actions ----
     public function addEmailRecipient(): void
     {
+        app(RbacService::class)->assertCan(auth()->user(), 'distribution', 'edit');
+
         $email = trim($this->emailInput);
         if (empty($email) || ! str_contains($email, '@') || ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
             $this->dispatch('toast', message: 'Enter a valid email address');
@@ -499,6 +544,8 @@ class DeliverySettings extends Component
 
     public function removeEmailRecipient(int $index): void
     {
+        app(RbacService::class)->assertCan(auth()->user(), 'distribution', 'edit');
+
         if (isset($this->emailRecipients[$index])) {
             array_splice($this->emailRecipients, $index, 1);
             $this->dispatch('toast', message: 'Recipient removed');
@@ -507,6 +554,8 @@ class DeliverySettings extends Component
 
     public function saveAlertSettings(): void
     {
+        app(RbacService::class)->assertCan(auth()->user(), 'distribution', 'edit');
+
         if ($this->selectedClientId) {
             $client = Client::find($this->selectedClientId);
             if ($client) {
@@ -529,6 +578,8 @@ class DeliverySettings extends Component
     // ---- Download & License History CSV Export ----
     public function exportCsv(): StreamedResponse
     {
+        app(RbacService::class)->assertCan(auth()->user(), 'distribution', 'view');
+
         $downloads = $this->getDownloadsProperty();
 
         $headers = [
@@ -556,6 +607,8 @@ class DeliverySettings extends Component
     // ---- Global Engine Rules (NFR §6) ----
     public function saveEngineRules(): void
     {
+        app(RbacService::class)->assertCan(auth()->user(), 'distribution', 'edit');
+
         Setting::updateOrCreate(
             ['key' => 'delivery'],
             [

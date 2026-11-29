@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Models\Category;
 use App\Models\Client;
+use App\Models\ClientPackage;
+use App\Models\Package;
 use App\Models\Story;
 use App\Models\User;
 use App\Services\ApiKeyService;
@@ -17,6 +19,15 @@ class ClientApiKeyTest extends TestCase
     public function test_issue_and_authenticate(): void
     {
         $c = Client::factory()->create();
+        $pkg = Package::factory()->create([
+            'entitlement_filter' => ['languages' => ['en', 'bn'], 'category_ids' => null, 'media_kinds' => ['photo', 'video']],
+        ]);
+        ClientPackage::create([
+            'client_id' => $c->id,
+            'package_id' => $pkg->id,
+            'status' => 'active',
+            'starts_at' => now()->subDay(),
+        ]);
         $svc = app(ApiKeyService::class);
         [$key, $raw] = $svc->issue($c, 'test', ['feed:read']);
         $this->assertNotEmpty($raw);
@@ -30,6 +41,15 @@ class ClientApiKeyTest extends TestCase
     public function test_rotate_keeps_two_keys_active(): void
     {
         $c = Client::factory()->create();
+        $pkg = Package::factory()->create([
+            'entitlement_filter' => ['languages' => ['en', 'bn'], 'category_ids' => null, 'media_kinds' => ['photo', 'video']],
+        ]);
+        ClientPackage::create([
+            'client_id' => $c->id,
+            'package_id' => $pkg->id,
+            'status' => 'active',
+            'starts_at' => now()->subDay(),
+        ]);
         $svc = app(ApiKeyService::class);
         [$k1, $r1] = $svc->issue($c, 'orig');
         [$k2, $r2] = $svc->rotate($k1);
@@ -41,6 +61,15 @@ class ClientApiKeyTest extends TestCase
     public function test_revoke_blocks_auth(): void
     {
         $c = Client::factory()->create();
+        $pkg = Package::factory()->create([
+            'entitlement_filter' => ['languages' => ['en', 'bn'], 'category_ids' => null, 'media_kinds' => ['photo', 'video']],
+        ]);
+        ClientPackage::create([
+            'client_id' => $c->id,
+            'package_id' => $pkg->id,
+            'status' => 'active',
+            'starts_at' => now()->subDay(),
+        ]);
         $svc = app(ApiKeyService::class);
         [$k, $r] = $svc->issue($c, 'to-revoke');
         $svc->revoke($k);
@@ -50,6 +79,15 @@ class ClientApiKeyTest extends TestCase
     public function test_rate_limit(): void
     {
         $c = Client::factory()->create();
+        $pkg = Package::factory()->create([
+            'entitlement_filter' => ['languages' => ['en', 'bn'], 'category_ids' => null, 'media_kinds' => ['photo', 'video']],
+        ]);
+        ClientPackage::create([
+            'client_id' => $c->id,
+            'package_id' => $pkg->id,
+            'status' => 'active',
+            'starts_at' => now()->subDay(),
+        ]);
         $svc = app(ApiKeyService::class);
         [$k, $raw] = $svc->issue($c, 'limited', ['feed:read'], 2);
         Category::factory()->create();
@@ -63,6 +101,15 @@ class ClientApiKeyTest extends TestCase
     public function test_scope_enforced(): void
     {
         $c = Client::factory()->create();
+        $pkg = Package::factory()->create([
+            'entitlement_filter' => ['languages' => ['en', 'bn'], 'category_ids' => null, 'media_kinds' => ['photo', 'video']],
+        ]);
+        ClientPackage::create([
+            'client_id' => $c->id,
+            'package_id' => $pkg->id,
+            'status' => 'active',
+            'starts_at' => now()->subDay(),
+        ]);
         $svc = app(ApiKeyService::class);
         [$k, $raw] = $svc->issue($c, 'no-feed', ['media:download']);
         $this->getJson('/api/v1/feed', ['Authorization' => 'Bearer '.$raw])->assertStatus(403);
@@ -71,6 +118,15 @@ class ClientApiKeyTest extends TestCase
     public function test_feed_returns_iso8601_and_cursor(): void
     {
         $c = Client::factory()->create();
+        $pkg = Package::factory()->create([
+            'entitlement_filter' => ['languages' => ['en', 'bn'], 'category_ids' => null, 'media_kinds' => ['photo', 'video']],
+        ]);
+        ClientPackage::create([
+            'client_id' => $c->id,
+            'package_id' => $pkg->id,
+            'status' => 'active',
+            'starts_at' => now()->subDay(),
+        ]);
         $svc = app(ApiKeyService::class);
         [$k, $raw] = $svc->issue($c, 'feed', ['feed:read']);
         $cat = Category::factory()->create();

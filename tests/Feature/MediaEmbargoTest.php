@@ -4,7 +4,9 @@ namespace Tests\Feature;
 
 use App\Livewire\Admin\PhotoManager;
 use App\Models\Client;
+use App\Models\ClientPackage;
 use App\Models\MediaAsset;
+use App\Models\Package;
 use App\Models\Role;
 use App\Models\Story;
 use App\Models\User;
@@ -60,6 +62,15 @@ class MediaEmbargoTest extends TestCase
     private function clientKey(): string
     {
         $client = Client::factory()->create(['status' => 'active']);
+        $pkg = Package::factory()->create([
+            'entitlement_filter' => ['languages' => ['en', 'bn'], 'category_ids' => null, 'media_kinds' => ['photo', 'video', 'audio', 'document']],
+        ]);
+        ClientPackage::create([
+            'client_id' => $client->id,
+            'package_id' => $pkg->id,
+            'status' => 'active',
+            'starts_at' => now()->subDay(),
+        ]);
         [, $raw] = app(ApiKeyService::class)->issue($client, 'embargo-key', ['media:read']);
 
         return $raw;

@@ -183,7 +183,10 @@ class FanoutStory implements ShouldQueue
         $headers = app(WebhookSigner::class)->headers($jsonPayload, $secret, $event);
 
         try {
-            $response = Http::withHeaders($headers)->timeout(5)->post($config['url'], $payload);
+            $response = Http::withHeaders($headers)
+                ->timeout(5)
+                ->withBody($jsonPayload, 'application/json')
+                ->post($config['url']);
             if ($response->successful()) {
                 DB::table('deliveries')->where('idempotency_key', $idempotencyKey)->update([
                     'status' => 'sent',
@@ -232,7 +235,7 @@ class FanoutStory implements ShouldQueue
 
             $title = match ($action) {
                 'killed' => '[KILLED] Advisory: '.($story->headline ?? 'Story Withdrawn'),
-                default => ($isBreaking ? 'ðŸš¨ [BREAKING] ' : '').($story->headline ?? 'New Story'),
+                default => ($isBreaking ? '🚨 [BREAKING] ' : '').($story->headline ?? 'New Story'),
             };
 
             $urgency = $story->is_breaking ? 'breaking' : ($story->priority ?? 'routine');

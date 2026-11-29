@@ -3,6 +3,7 @@
 namespace App\Services\Delivery;
 
 use App\Models\ClientChannel;
+use App\Support\NetworkGuard;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Support\Facades\Crypt;
@@ -35,6 +36,7 @@ class FtpDiskFactory
         }
 
         $port = (int) ($config['port'] ?? 21);
+        NetworkGuard::assertSafeHost((string) $host, $port);
         $authType = $config['auth_type'] ?? ($port === 22 ? 'sftp' : 'ftp');
 
         $password = $config['password'] ?? null;

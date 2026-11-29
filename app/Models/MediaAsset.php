@@ -138,6 +138,29 @@ class MediaAsset extends Model
         return $query->where(fn ($q) => $q->whereNull('embargo_until')->orWhere('embargo_until', '<=', now()));
     }
 
+    public function scopeWhereIdentifier($query, int|string $identifier)
+    {
+        return $query->where(function ($q) use ($identifier) {
+            $q->where('public_id', (string) $identifier);
+            if (is_numeric($identifier)) {
+                $q->orWhere('id', (int) $identifier);
+            }
+        });
+    }
+
+    public function scopeWhereIdentifiers($query, array $identifiers)
+    {
+        $numericIds = array_values(array_map('intval', array_filter($identifiers, 'is_numeric')));
+        $publicIds = array_values(array_map('strval', $identifiers));
+
+        return $query->where(function ($q) use ($publicIds, $numericIds) {
+            $q->whereIn('public_id', $publicIds);
+            if ($numericIds !== []) {
+                $q->orWhereIn('id', $numericIds);
+            }
+        });
+    }
+
     public function category(): BelongsTo
     {
         return $this->belongsTo(Category::class);

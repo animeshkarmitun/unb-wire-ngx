@@ -23,7 +23,7 @@ main → branch → implement → test & live-smoke → commit → push → PR �
 
 ### Git Handoff Protocol for Agents
 - Complete task implementation, quality gates, and live smoke.
-- Commit with ACT-DP Task ID in message.
+- Commit with Linear/Task ID in message (e.g. `[COS-42]`).
 - Push branch and open PR immediately (without asking).
 - Merge to `main` only upon explicit user instruction.
 

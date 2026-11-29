@@ -45,6 +45,15 @@ class PortalApiTest extends TestCase
         // COS-74: portal read endpoints require authentication — every request
         // in this suite carries a valid client API key unless testing the 401s.
         $client = Client::factory()->create();
+        $pkg = Package::factory()->create([
+            'entitlement_filter' => ['languages' => ['en', 'bn'], 'category_ids' => null, 'media_kinds' => ['photo', 'video']],
+        ]);
+        ClientPackage::create([
+            'client_id' => $client->id,
+            'package_id' => $pkg->id,
+            'status' => 'active',
+            'starts_at' => now()->subDay(),
+        ]);
         $rawKey = 'unb_live_'.Str::random(16);
         ClientApiKey::create([
             'client_id' => $client->id,
@@ -324,6 +333,15 @@ class PortalApiTest extends TestCase
     public function test_search_token_with_valid_api_key_returns_client_entitlement(): void
     {
         $client = Client::factory()->create();
+        $pkg = Package::factory()->create([
+            'entitlement_filter' => ['languages' => ['en', 'bn'], 'category_ids' => null, 'media_kinds' => ['photo', 'video']],
+        ]);
+        ClientPackage::create([
+            'client_id' => $client->id,
+            'package_id' => $pkg->id,
+            'status' => 'active',
+            'starts_at' => now()->subDay(),
+        ]);
         $rawKey = 'unb_live_'.Str::random(16);
         ClientApiKey::create([
             'client_id' => $client->id,
@@ -345,6 +363,15 @@ class PortalApiTest extends TestCase
     public function test_search_token_with_x_api_key_header(): void
     {
         $client = Client::factory()->create();
+        $pkg = Package::factory()->create([
+            'entitlement_filter' => ['languages' => ['en', 'bn'], 'category_ids' => null, 'media_kinds' => ['photo', 'video']],
+        ]);
+        ClientPackage::create([
+            'client_id' => $client->id,
+            'package_id' => $pkg->id,
+            'status' => 'active',
+            'starts_at' => now()->subDay(),
+        ]);
         $rawKey = 'unb_live_'.Str::random(16);
         ClientApiKey::create([
             'client_id' => $client->id,
@@ -365,6 +392,15 @@ class PortalApiTest extends TestCase
     public function test_search_token_updates_last_used_at(): void
     {
         $client = Client::factory()->create();
+        $pkg = Package::factory()->create([
+            'entitlement_filter' => ['languages' => ['en', 'bn'], 'category_ids' => null, 'media_kinds' => ['photo', 'video']],
+        ]);
+        ClientPackage::create([
+            'client_id' => $client->id,
+            'package_id' => $pkg->id,
+            'status' => 'active',
+            'starts_at' => now()->subDay(),
+        ]);
         $rawKey = 'unb_live_'.Str::random(16);
         $apiKey = ClientApiKey::create([
             'client_id' => $client->id,
@@ -386,6 +422,15 @@ class PortalApiTest extends TestCase
     public function test_search_token_with_revoked_key_returns_401(): void
     {
         $client = Client::factory()->create();
+        $pkg = Package::factory()->create([
+            'entitlement_filter' => ['languages' => ['en', 'bn'], 'category_ids' => null, 'media_kinds' => ['photo', 'video']],
+        ]);
+        ClientPackage::create([
+            'client_id' => $client->id,
+            'package_id' => $pkg->id,
+            'status' => 'active',
+            'starts_at' => now()->subDay(),
+        ]);
         $rawKey = 'unb_live_'.Str::random(16);
         ClientApiKey::create([
             'client_id' => $client->id,
@@ -406,6 +451,15 @@ class PortalApiTest extends TestCase
     public function test_search_token_with_expired_key_returns_401(): void
     {
         $client = Client::factory()->create();
+        $pkg = Package::factory()->create([
+            'entitlement_filter' => ['languages' => ['en', 'bn'], 'category_ids' => null, 'media_kinds' => ['photo', 'video']],
+        ]);
+        ClientPackage::create([
+            'client_id' => $client->id,
+            'package_id' => $pkg->id,
+            'status' => 'active',
+            'starts_at' => now()->subDay(),
+        ]);
         $rawKey = 'unb_live_'.Str::random(16);
         ClientApiKey::create([
             'client_id' => $client->id,
@@ -522,6 +576,15 @@ class PortalApiTest extends TestCase
     public function test_search_token_rate_limit_at_60_per_minute(): void
     {
         $client = Client::factory()->create();
+        $pkg = Package::factory()->create([
+            'entitlement_filter' => ['languages' => ['en', 'bn'], 'category_ids' => null, 'media_kinds' => ['photo', 'video']],
+        ]);
+        ClientPackage::create([
+            'client_id' => $client->id,
+            'package_id' => $pkg->id,
+            'status' => 'active',
+            'starts_at' => now()->subDay(),
+        ]);
         $rawKey = 'unb_live_'.Str::random(16);
         ClientApiKey::create([
             'client_id' => $client->id,
@@ -547,6 +610,15 @@ class PortalApiTest extends TestCase
         // Dedicated key with headroom so the per-key RPM limiter (60) does not
         // fire before the route throttle (120) under test.
         $client = Client::factory()->create();
+        $pkg = Package::factory()->create([
+            'entitlement_filter' => ['languages' => ['en', 'bn'], 'category_ids' => null, 'media_kinds' => ['photo', 'video']],
+        ]);
+        ClientPackage::create([
+            'client_id' => $client->id,
+            'package_id' => $pkg->id,
+            'status' => 'active',
+            'starts_at' => now()->subDay(),
+        ]);
         $rawKey = 'unb_live_'.Str::random(16);
         ClientApiKey::create([
             'client_id' => $client->id,

@@ -24,6 +24,15 @@ class FeedPayloadSlimTest extends TestCase
     {
         parent::setUp();
         $client = Client::factory()->create();
+        $pkg = Package::factory()->create([
+            'entitlement_filter' => ['languages' => ['en', 'bn'], 'category_ids' => null, 'media_kinds' => ['photo', 'video']],
+        ]);
+        ClientPackage::create([
+            'client_id' => $client->id,
+            'package_id' => $pkg->id,
+            'status' => 'active',
+            'starts_at' => now()->subDay(),
+        ]);
         [, $raw] = app(ApiKeyService::class)->issue($client, 'slim-test', ['feed:read']);
         $this->auth = ['Authorization' => 'Bearer '.$raw];
     }
@@ -100,8 +109,17 @@ class FeedPayloadSlimTest extends TestCase
         $story = $story->refresh();
         $svc->transition($story, 'published', $user);
 
-        // a client without a language restriction sees the story (cached entry)
+        // a client with an unrestricted language package sees the story (cached entry)
         $openClient = Client::factory()->create(['status' => 'active']);
+        $openPkg = Package::factory()->create([
+            'entitlement_filter' => ['languages' => ['en', 'bn'], 'category_ids' => null, 'media_kinds' => ['photo', 'video']],
+        ]);
+        ClientPackage::create([
+            'client_id' => $openClient->id,
+            'package_id' => $openPkg->id,
+            'status' => 'active',
+            'starts_at' => now()->subDay(),
+        ]);
         $this->getJson("/api/v1/portal/story/{$story->public_id}", [
             'Authorization' => 'Bearer '.app(ApiKeyService::class)->issue($openClient, 'open', ['feed:read'])[1],
         ])->assertOk();

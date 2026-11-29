@@ -32,10 +32,14 @@ class PortalAuthController extends Controller
             return response()->json(['message' => 'Account is not active'], 403);
         }
 
+        $client = $user->client;
+        if (! $client || $client->status !== 'active') {
+            return response()->json(['message' => 'Client is suspended'], 403);
+        }
+
         $token = $user->createToken('portal')->plainTextToken;
         $user->update(['last_login_at' => now()]);
 
-        $client = $user->client;
         $initials = collect(explode(' ', $client->name))
             ->map(fn ($w) => strtoupper(substr($w, 0, 1)))
             ->take(2)
@@ -112,9 +116,11 @@ class PortalAuthController extends Controller
             return response()->json(['message' => 'Reset token has expired'], 422);
         }
 
-        ClientUser::where('email', $validated['email'])->update([
-            'password' => Hash::make($validated['password']),
-        ]);
+        $resetUser = ClientUser::where('email', $validated['email'])->first();
+        if ($resetUser) {
+            $resetUser->update(['password' => Hash::make($validated['password'])]);
+            $resetUser->tokens()->delete();
+        }
 
         DB::table('password_reset_tokens')->where('email', $validated['email'])->delete();
 

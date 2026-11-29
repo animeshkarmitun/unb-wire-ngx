@@ -165,6 +165,8 @@ class ApPhotoManager extends Component
 
     public function downloadOriginal(int $assetId): void
     {
+        app(RbacService::class)->assertCan(auth()->user(), 'media', 'view');
+
         $asset = app(MediaRepository::class)->findById($assetId);
         if ($asset) {
             $asset->increment('download_count');
@@ -174,6 +176,8 @@ class ApPhotoManager extends Component
 
     public function syncNow(): void
     {
+        app(RbacService::class)->assertCan(auth()->user(), 'media', 'edit');
+
         // COS-72: honest state — no AP partner integration is connected yet,
         // so nothing is synced and the last-synced time stays real.
         $this->dispatch('toast', message: 'AP feed not configured - add partner credentials to enable sync');

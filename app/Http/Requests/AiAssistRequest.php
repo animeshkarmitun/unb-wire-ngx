@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Models\User;
 use App\Services\RbacService;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -10,7 +11,7 @@ class AiAssistRequest extends FormRequest
     public function authorize(): bool
     {
         $user = $this->user();
-        if (! $user) {
+        if (! $user instanceof User || $user->status !== 'active') {
             return false;
         }
 

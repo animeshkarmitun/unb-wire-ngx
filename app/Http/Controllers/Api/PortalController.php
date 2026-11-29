@@ -44,11 +44,13 @@ class PortalController extends Controller
             $q = Story::with(['category', 'tags', 'media'])->where('status', 'published');
 
             $ent = $this->entitlementResolver->forClient($client);
-            if (! empty($ent['languages'])) {
+            if (empty($ent['languages'])) {
+                $q->whereRaw('1 = 0');
+            } else {
                 $q->whereIn('language', $ent['languages']);
-            }
-            if (! empty($ent['category_ids'])) {
-                $q->whereIn('category_id', $ent['category_ids']);
+                if (! empty($ent['category_ids'])) {
+                    $q->whereIn('category_id', $ent['category_ids']);
+                }
             }
 
             if ($request->filled('category') && $request->query('category') !== 'All') {
@@ -109,9 +111,10 @@ class PortalController extends Controller
         $client = $request->attributes->get('client');
 
         $activeSub = ClientPackage::where('client_id', $client->id)
-            ->where('starts_at', '<=', now())
-            ->where('ends_at', '>=', now())
+            ->where(fn ($q) => $q->whereNull('starts_at')->orWhere('starts_at', '<=', now()))
+            ->where(fn ($q) => $q->whereNull('ends_at')->orWhere('ends_at', '>', now()))
             ->where('status', 'active')
+            ->whereHas('package', fn ($p) => $p->where('status', 'active'))
             ->with('package')
             ->first();
 
@@ -151,7 +154,7 @@ class PortalController extends Controller
             }
 
             $ent = $this->entitlementResolver->forClient($client);
-            if (! empty($ent['languages']) && ! in_array($s->language, $ent['languages'], true)) {
+            if (empty($ent['languages']) || ! in_array($s->language, $ent['languages'], true)) {
                 return ['error' => 'Story not found', 'status' => 404];
             }
             if (! empty($ent['category_ids']) && ! in_array($s->category_id, $ent['category_ids'])) {
@@ -240,7 +243,7 @@ class PortalController extends Controller
                 'public_id' => $m->public_id,
                 'caption' => $m->caption ?: $m->title,
                 'kind' => $m->kind,
-                'credit' => $m->credit ?? 'UNB',
+                'credit' => $m->credit_line ?: 'UNB',
             ])->values()->all(),
             'has_video' => $media->reject(fn ($m) => $m->isEmbargoed())->where('kind', 'video')->isNotEmpty(),
         ];

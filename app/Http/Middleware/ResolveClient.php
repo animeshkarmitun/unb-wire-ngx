@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Models\ClientApiKey;
 use App\Models\ClientUser;
 use App\Services\ApiKeyService;
+use App\Support\RateLimitHelper;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -72,15 +73,20 @@ class ResolveClient
                 if (! $key->expires_at || $key->expires_at->isFuture()) {
                     $key->update(['last_used_at' => now()]);
 
-                    $rpm = $key->rate_limit_rpm ?: 60;
-                    $rateLimitKey = 'api-key:'.$key->id;
-                    if (RateLimiter::tooManyAttempts($rateLimitKey, $rpm)) {
-                        $retryAfter = RateLimiter::availableIn($rateLimitKey);
+                    if (! RateLimitHelper::disabled()) {
+                        $rpm = $key->rate_limit_rpm ?: 60;
+                        if (! app()->isProduction()) {
+                            $rpm = (int) ($rpm * config('rate-limiting.dev_multiplier', 1));
+                        }
+                        $rateLimitKey = 'api-key:'.$key->id;
+                        if (RateLimiter::tooManyAttempts($rateLimitKey, $rpm)) {
+                            $retryAfter = RateLimiter::availableIn($rateLimitKey);
 
-                        return response()->json(['message' => 'Rate limit exceeded'], 429)
-                            ->header('Retry-After', $retryAfter);
+                            return response()->json(['message' => 'Rate limit exceeded'], 429)
+                                ->header('Retry-After', $retryAfter);
+                        }
+                        RateLimiter::hit($rateLimitKey, 60);
                     }
-                    RateLimiter::hit($rateLimitKey, 60);
 
                     $request->attributes->set('clientApiKey', $key);
                     $request->attributes->set('client', $key->client);

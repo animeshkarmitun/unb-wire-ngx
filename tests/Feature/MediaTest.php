@@ -4,8 +4,10 @@ namespace Tests\Feature;
 
 use App\Jobs\GenerateDerivatives;
 use App\Models\Client;
+use App\Models\ClientPackage;
 use App\Models\ClientUser;
 use App\Models\MediaAsset;
+use App\Models\Package;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\ApiKeyService;
@@ -24,6 +26,19 @@ class MediaTest extends TestCase
     {
         parent::setUp();
         $this->seed(RoleSeeder::class);
+    }
+
+    private function attachFullPackage(Client $client): void
+    {
+        $pkg = Package::factory()->create([
+            'entitlement_filter' => ['languages' => ['en', 'bn'], 'category_ids' => null, 'media_kinds' => ['photo', 'video', 'audio', 'document']],
+        ]);
+        ClientPackage::create([
+            'client_id' => $client->id,
+            'package_id' => $pkg->id,
+            'status' => 'active',
+            'starts_at' => now()->subDay(),
+        ]);
     }
 
     public function test_presigned_url_service_generates_url(): void
@@ -102,6 +117,7 @@ class MediaTest extends TestCase
 
         $user = User::factory()->create();
         $client = Client::factory()->create(['status' => 'active']);
+        $this->attachFullPackage($client);
         $asset = MediaAsset::create([
             'public_id' => (string) Str::ulid(),
             'kind' => 'photo',
@@ -147,6 +163,7 @@ class MediaTest extends TestCase
 
         $user = User::factory()->create();
         $client = Client::factory()->create(['status' => 'active']);
+        $this->attachFullPackage($client);
         $asset = MediaAsset::create([
             'public_id' => (string) Str::ulid(),
             'kind' => 'photo',
@@ -253,6 +270,7 @@ class MediaTest extends TestCase
         Storage::disk('s3')->put('originals/portal-dl.jpg', 'fake-content');
 
         $client = Client::factory()->create(['status' => 'active']);
+        $this->attachFullPackage($client);
         $clientUser = ClientUser::factory()->create([
             'client_id' => $client->id,
             'status' => 'active',

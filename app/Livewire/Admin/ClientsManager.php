@@ -258,10 +258,10 @@ class ClientsManager extends Component
         $this->ftpPort = (string) ($ftpConfig['port'] ?? '21');
         $this->ftpPass = $ftpConfig['password'] ?? ($ftpConfig['pass'] ?? '');
 
-        // API channel fields
+        // API channel fields — raw API key is shown once on issuance/rotation, never loaded from DB
         $apiChan = $client->clientChannels->firstWhere('type', 'api') ?? $client->clientChannels->firstWhere('type', 'webhook');
         $apiConfig = $apiChan?->config ?? [];
-        $this->apiKey = $apiConfig['key'] ?? '';
+        $this->apiKey = '';
         $this->webhookUrl = $apiConfig['url'] ?? ($apiConfig['webhook'] ?? ($apiConfig['endpoint'] ?? ''));
         $this->showApiKey = false;
         $this->confirmRegen = false;
@@ -468,11 +468,14 @@ class ClientsManager extends Component
             return;
         }
 
-        app(ClientService::class)->saveFtpCredentials(
-            $client, $this->ftpHost, $this->ftpUser, $this->ftpPort, $this->ftpPass
-        );
-
-        $this->dispatch('toast', message: 'FTP credentials saved');
+        try {
+            app(ClientService::class)->saveFtpCredentials(
+                $client, $this->ftpHost, $this->ftpUser, $this->ftpPort, $this->ftpPass
+            );
+            $this->dispatch('toast', message: 'FTP credentials saved');
+        } catch (\InvalidArgumentException $e) {
+            $this->dispatch('toast', message: $e->getMessage());
+        }
     }
 
     public function toggleApiKeyReveal(): void
@@ -518,8 +521,12 @@ class ClientsManager extends Component
             return;
         }
 
-        app(ClientService::class)->saveWebhookUrl($client, $this->webhookUrl);
-        $this->dispatch('toast', message: 'Webhook URL updated');
+        try {
+            app(ClientService::class)->saveWebhookUrl($client, $this->webhookUrl);
+            $this->dispatch('toast', message: 'Webhook URL updated');
+        } catch (\InvalidArgumentException $e) {
+            $this->dispatch('toast', message: $e->getMessage());
+        }
     }
 
     // ─── Package Tab ────────────────────────────────────────────────

@@ -87,6 +87,8 @@ class PortalProfileController extends Controller
         }
 
         $user->update(['password' => Hash::make($validated['password'])]);
+        $currentTokenId = $user->currentAccessToken()?->id;
+        $user->tokens()->when($currentTokenId, fn ($q) => $q->where('id', '!=', $currentTokenId))->delete();
 
         return response()->json(['message' => 'Password updated']);
     }

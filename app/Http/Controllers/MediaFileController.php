@@ -20,8 +20,7 @@ class MediaFileController extends Controller
     public function client(Request $request, string $asset): Response
     {
         $a = MediaAsset::clientVisible()
-            ->where('public_id', $asset)
-            ->when(is_numeric($asset), fn ($q) => $q->orWhere('id', (int) $asset))
+            ->whereIdentifier($asset)
             ->firstOrFail();
 
         return $this->serve($a, (string) $request->query('variant', 'original'));
@@ -29,8 +28,7 @@ class MediaFileController extends Controller
 
     public function staff(Request $request, string $asset): Response
     {
-        $a = MediaAsset::where('public_id', $asset)
-            ->when(is_numeric($asset), fn ($q) => $q->orWhere('id', (int) $asset))
+        $a = MediaAsset::whereIdentifier($asset)
             ->firstOrFail();
 
         return $this->serve($a, (string) $request->query('variant', 'original'));

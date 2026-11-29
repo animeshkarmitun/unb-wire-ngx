@@ -327,12 +327,19 @@ class ClientsManagerTest extends TestCase
 
     // ─── COS-79: usage column matches the portal QuotaService numbers ───
 
-    public function test_usage_column_shows_unlimited_when_no_tier_quotas(): void
+    public function test_usage_column_shows_unlimited_when_unlimited_override_set(): void
     {
-        // Seeded clients have no notes.tier_quotas — no fabricated /800.
+        $client = Client::where('status', 'active')->firstOrFail();
+        ClientEntitlementOverride::create([
+            'client_id' => $client->id,
+            'override_stories_quota' => true,
+            'stories_quota' => null,
+            'override_media_quota' => true,
+            'media_quota' => null,
+        ]);
+
         Livewire::test(ClientsManager::class)
-            ->assertSee('Unlimited')
-            ->assertDontSee('/ 800 media');
+            ->assertSee('Unlimited');
     }
 
     public function test_usage_column_shows_zero_quota_not_clamped(): void

@@ -10,12 +10,15 @@ use App\Notifications\ClientStoryNotification;
 use App\Notifications\StoryNotification;
 use App\Repositories\AuditLogRepository;
 use App\Services\Delivery\FtpDiskFactory;
+use App\Support\NetworkGuard;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\Rule;
+use InvalidArgumentException;
 
 /**
  * COS-FTP-MGMT: the client's admin portal user manages the client's single
@@ -53,6 +56,12 @@ class PortalFtpController extends Controller
             'password' => ['nullable', 'string', 'min:1', 'max:190'],
             'protocol' => ['required', Rule::in(['ftp', 'ftps', 'sftp'])],
         ]);
+
+        try {
+            NetworkGuard::assertSafeHost($validated['host'], (int) $validated['port']);
+        } catch (InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
 
         $channel = $this->ftpChannel($user->client_id);
         $config = $channel?->config ?? [];
@@ -106,6 +115,12 @@ class PortalFtpController extends Controller
             'protocol' => ['required', Rule::in(['ftp', 'ftps', 'sftp'])],
         ]);
 
+        try {
+            NetworkGuard::assertSafeHost($validated['host'], (int) $validated['port']);
+        } catch (InvalidArgumentException $e) {
+            return response()->json(['ok' => false, 'message' => $e->getMessage()], 422);
+        }
+
         // Test a candidate config without saving — wrong credentials never go
         // live unnoticed. Password omitted = the stored one (masked edit).
         $config = [
@@ -137,9 +152,15 @@ class PortalFtpController extends Controller
             $disk->write($name, 'unb connectivity probe');
             $disk->delete($name);
         } catch (\Throwable $e) {
+            Log::warning('Portal FTP test failed', [
+                'client_id' => $user->client_id,
+                'host' => $validated['host'],
+                'error' => $e->getMessage(),
+            ]);
+
             return response()->json([
                 'ok' => false,
-                'message' => 'Connection failed: '.substr($e->getMessage(), 0, 200),
+                'message' => 'Connection failed. Check host, port, and credentials.',
             ], 422);
         }
 

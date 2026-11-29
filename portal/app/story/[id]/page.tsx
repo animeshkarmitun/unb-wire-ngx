@@ -81,10 +81,16 @@ export default async function StoryPage({ params }: { params: Promise<{ id: stri
           </div>
         )}
 
-        <div
-          className="prose prose-sm max-w-none text-[#2b2e3c] leading-relaxed space-y-4 text-[14.5px]"
-          dangerouslySetInnerHTML={{ __html: s.body_html || `<p>${s.brief}</p>` }}
-        />
+        {s.body_html ? (
+          <div
+            className="prose prose-sm max-w-none text-[#2b2e3c] leading-relaxed space-y-4 text-[14.5px]"
+            dangerouslySetInnerHTML={{ __html: s.body_html }}
+          />
+        ) : (
+          <div className="prose prose-sm max-w-none text-[#2b2e3c] leading-relaxed space-y-4 text-[14.5px]">
+            <p>{s.brief}</p>
+          </div>
+        )}
 
         {s.caps && s.caps.length > 0 && (
           <div className="mt-8 p-4 bg-white border border-[#eceae5] rounded-xl">
