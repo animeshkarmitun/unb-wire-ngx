@@ -155,6 +155,10 @@ repositories never cache.
   testing disabled via `RATE_LIMIT_ENABLED=false`. Named limiters registered in
   `AppServiceProvider`; per-key RPM in `EnsureClientApiKey` also respects multiplier.
 - Channel secrets stored as vault references only (`credential_ref`/`secret_ref`).
-- Audit log: append-only (DB-grant enforced), before/after diffs, correlation ids,
-  7-year retention.
-- Presigned, short-lived URLs for private media; every download ledgered.
+- Audit log: append-only (DB-grant + PostgreSQL `BEFORE UPDATE OR DELETE` triggers
+  via `2026_11_29_000001_harden_append_only_triggers.php`; `deliveries` kept mutable
+  for delivery status & retries), before/after diffs, correlation ids, 7-year retention.
+- Presigned, short-lived URLs for private media (`config/unb.php`); every download ledgered.
+- All CSV exports pass through `App\Support\CsvSanitizer` to neutralize formula injection.
+- Single `WebhookDispatcher` serves both `FanoutStory` and `ProcessDeliveriesCommand` with
+  per-client media entitlement filtering and raw-body `HMAC-SHA256` signatures.

@@ -32,7 +32,7 @@ class PresignedUrlService
             return Storage::disk($disk)->temporaryUrl($path, now()->addMinutes($ttlMinutes));
         } catch (\Throwable $e) {
             Log::warning('PresignedUrl fallback', ['path' => $path, 'error' => $e->getMessage()]);
-            $cdn = rtrim(config('filesystems.disks.s3.url') ?? env('AWS_URL', ''), '/');
+            $cdn = rtrim((string) (config('filesystems.disks.s3.url') ?? ''), '/');
             if ($cdn) {
                 return "{$cdn}/{$path}?expires=".now()->addMinutes($ttlMinutes)->timestamp;
             }

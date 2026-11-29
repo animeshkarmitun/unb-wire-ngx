@@ -32,8 +32,8 @@ class ProcessIndexOutbox implements ShouldQueue
             DB::table('index_outbox')->whereIn('id', $rows->pluck('id'))->update(['attempts' => DB::raw('attempts + 1')]);
 
             $stories = Story::whereIn('public_id', $rows->pluck('document_id'))->get()->keyBy('public_id');
-            $host = config('services.meilisearch.host') ?? env('MEILISEARCH_HOST');
-            $key = config('services.meilisearch.key') ?? env('MEILISEARCH_KEY');
+            $host = config('services.meilisearch.host');
+            $key = config('services.meilisearch.key');
 
             foreach ($rows as $row) {
                 try {

@@ -2,16 +2,14 @@
 
 namespace App\Console\Commands;
 
+use App\Models\ClientPackage;
 use App\Models\Delivery;
 use App\Models\Setting;
 use App\Models\Story;
 use App\Repositories\ClientRepository;
-use App\Repositories\DeliveryRepository;
 use App\Services\Delivery\MediaEntitlementService;
-use App\Services\Delivery\WebhookPayloadBuilder;
-use App\Services\Delivery\WebhookSigner;
+use App\Services\Delivery\WebhookDispatcher;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\Http;
 
 class ProcessDeliveriesCommand extends Command
 {
@@ -19,19 +17,53 @@ class ProcessDeliveriesCommand extends Command
 
     protected $description = 'Process queued and failed deliveries';
 
-    public function handle(ClientRepository $clients)
+    public function handle(ClientRepository $clients, ?WebhookDispatcher $dispatcher = null, ?MediaEntitlementService $mediaEntitlement = null)
     {
+        $dispatcher ??= app(WebhookDispatcher::class);
+        $mediaEntitlement ??= app(MediaEntitlementService::class);
         $limit = $this->option('limit');
         $settings = Setting::where('key', 'delivery')->first()->value ?? [];
-        $maxRetries = $settings['max_retries'] ?? 5;
-        $backoffSeconds = $settings['backoff_seconds'] ?? 60;
-        $autoPauseThreshold = $settings['auto_pause_threshold'] ?? 5;
+        $maxRetries = (int) ($settings['retryAttempts'] ?? $settings['max_retries'] ?? 5);
+        $backoffSeconds = (int) ($settings['backoffSeconds'] ?? $settings['backoff_seconds'] ?? 60);
+        $autoPauseThreshold = (int) ($settings['autoPauseAfter'] ?? $settings['auto_pause_threshold'] ?? 5);
 
         $deliveries = Delivery::with(['channel', 'client'])
             ->whereIn('status', ['queued', 'failed'])
             ->where('attempt_count', '<', $maxRetries)
             ->limit($limit)
             ->get();
+
+        $storyIds = $deliveries
+            ->where('deliverable_type', 'story')
+            ->pluck('deliverable_id')
+            ->unique()
+            ->values()
+            ->all();
+
+        $stories = $storyIds !== []
+            ? Story::with(['category', 'tags', 'media', 'owner'])->whereIn('id', $storyIds)->get()->keyBy('id')
+            : collect();
+
+        $linkedPackageIds = $stories->isNotEmpty()
+            ? $mediaEntitlement->linkedPackageIds($stories->flatMap->media->pluck('id')->unique()->all())
+            : [];
+
+        $priorSuccessPairs = $storyIds !== []
+            ? Delivery::where('deliverable_type', 'story')
+                ->whereIn('deliverable_id', $storyIds)
+                ->whereIn('status', ['sent', 'delivered'])
+                ->get(['id', 'deliverable_id', 'channel_id'])
+            : collect();
+
+        $activePkgRows = $deliveries->pluck('client_id')->unique()->filter()->isNotEmpty()
+            ? ClientPackage::query()
+                ->currentlyActiveJoined()
+                ->whereIn('client_packages.client_id', $deliveries->pluck('client_id')->unique()->filter()->all())
+                ->get(['client_packages.client_id', 'packages.id as package_id'])
+                ->groupBy('client_id')
+                ->map(fn ($rows) => $rows->pluck('package_id')->map(fn ($id) => (int) $id)->all())
+                ->all()
+            : [];
 
         foreach ($deliveries as $delivery) {
             if ($delivery->status === 'failed') {
@@ -57,7 +89,7 @@ class ProcessDeliveriesCommand extends Command
                 }
 
                 if ($delivery->deliverable_type === 'story') {
-                    $story = Story::with(['category', 'tags', 'media', 'owner'])->find($delivery->deliverable_id);
+                    $story = $stories->get($delivery->deliverable_id);
                     if (! $story) {
                         $delivery->update([
                             'status' => 'failed',
@@ -68,36 +100,28 @@ class ProcessDeliveriesCommand extends Command
                         continue;
                     }
 
+                    $hasPrior = $priorSuccessPairs->contains(
+                        fn ($row) => (int) $row->deliverable_id === (int) $story->id
+                            && (int) $row->channel_id === (int) $delivery->channel_id
+                            && (int) $row->id !== (int) $delivery->id
+                    );
                     $event = $story->status === 'killed'
                         ? 'story.killed'
-                        : (app(DeliveryRepository::class)->hasPriorSuccess($story->id, $delivery->channel_id, $delivery->id) ? 'story.updated' : 'story.published');
-                    $visibleMedia = $delivery->client
-                        ? app(MediaEntitlementService::class)->visibleMediaFor($delivery->client, $story->media)
-                        : null;
-                    $payload = app(WebhookPayloadBuilder::class)->build($story, $event, $visibleMedia);
-                    $jsonPayload = json_encode($payload);
-                    $secret = $config['signing_secret'] ?? '';
-                    $headers = app(WebhookSigner::class)->headers($jsonPayload, $secret, $event);
+                        : ($hasPrior ? 'story.updated' : 'story.published');
 
-                    try {
-                        $response = Http::withHeaders($headers)
-                            ->timeout(5)
-                            ->withBody($jsonPayload, 'application/json')
-                            ->post($config['url']);
+                    $activeIds = $delivery->client ? ($activePkgRows[$delivery->client->id] ?? []) : [];
+                    $res = $dispatcher->send($story, $delivery->client, $channel, $event, $linkedPackageIds, $activeIds);
 
-                        if ($response->successful()) {
-                            $delivery->update([
-                                'status' => 'sent',
-                                'sent_at' => now(),
-                                'response_code' => $response->status(),
-                                'error' => null,
-                            ]);
-                            $clients->recordChannelSuccess($channel->id);
-                        } else {
-                            $this->handleFailure($delivery, $clients, $maxRetries, $autoPauseThreshold, $response->status(), $response->body());
-                        }
-                    } catch (\Throwable $e) {
-                        $this->handleFailure($delivery, $clients, $maxRetries, $autoPauseThreshold, null, $e->getMessage());
+                    if ($res['ok']) {
+                        $delivery->update([
+                            'status' => 'sent',
+                            'sent_at' => now(),
+                            'response_code' => $res['status'],
+                            'error' => null,
+                        ]);
+                        $clients->recordChannelSuccess($channel->id);
+                    } else {
+                        $this->handleFailure($delivery, $clients, $maxRetries, $autoPauseThreshold, $res['status'], (string) $res['error']);
                     }
                 }
             }

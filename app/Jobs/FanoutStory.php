@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\Client;
 use App\Models\ClientChannel;
+use App\Models\ClientPackage;
 use App\Models\ClientUser;
 use App\Models\Story;
 use App\Notifications\ClientStoryNotification;
@@ -11,13 +12,11 @@ use App\Repositories\ClientRepository;
 use App\Repositories\DeliveryRepository;
 use App\Services\Delivery\MediaEntitlementService;
 use App\Services\Delivery\TriggerMatcher;
-use App\Services\Delivery\WebhookPayloadBuilder;
-use App\Services\Delivery\WebhookSigner;
-use App\Services\Search\EntitlementResolver;
+use App\Services\Delivery\WebhookDispatcher;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 
@@ -52,28 +51,127 @@ class FanoutStory implements ShouldQueue
             return;
         }
 
-        $resolver = app(EntitlementResolver::class);
+        $mediaEntitlement = app(MediaEntitlementService::class);
+        $dispatcher = app(WebhookDispatcher::class);
 
-        $activeClients = Client::query()->where('status', 'active')->get();
-        $matchedClients = $activeClients->filter(function (Client $client) use ($story, $resolver) {
-            return $resolver->clientAllowed($client, $story);
-        })->map(fn (Client $c) => (object) ['client_id' => $c->id])->values();
+        $activeClients = Client::query()
+            ->where('status', 'active')
+            ->with([
+                'clientChannels' => fn ($q) => $q->where('status', 'active'),
+                'clientUsers' => fn ($q) => $q->where('status', 'active'),
+            ])
+            ->get();
 
-        foreach ($matchedClients as $row) {
-            $this->notifyClientUsers($row->client_id, $story, 'published');
-            $channels = $clients->activeChannelsFor($row->client_id);
-            foreach ($channels as $ch) {
+        // Batch-load currently active packages per client in a single query.
+        $subRows = ClientPackage::query()
+            ->currentlyActiveJoined()
+            ->whereIn('client_packages.client_id', $activeClients->pluck('id')->all())
+            ->get(['client_packages.client_id', 'packages.id as package_id', 'packages.entitlement_filter'])
+            ->groupBy('client_id');
+
+        $storyMediaKinds = $story->media->pluck('kind')->unique()->values()->all();
+        $linkedMediaIds = $mediaEntitlement->linkedPackageIds($story->media->pluck('id')->unique()->all());
+
+        $clientPackageIds = [];
+        $clientEntitlements = [];
+        $matchedClients = $activeClients->filter(function (Client $client) use ($story, $subRows, $storyMediaKinds, &$clientPackageIds, &$clientEntitlements) {
+            $rows = $subRows->get($client->id, collect());
+            if ($rows->isEmpty()) {
+                return false;
+            }
+
+            $langs = [];
+            $cats = [];
+            $mediaKinds = [];
+            $hasUnrestrictedCats = false;
+            $hasUnrestrictedMedia = false;
+
+            foreach ($rows as $r) {
+                $f = is_string($r->entitlement_filter) ? json_decode($r->entitlement_filter, true) : (array) $r->entitlement_filter;
+                if (! is_array($f)) {
+                    continue;
+                }
+                if (! empty($f['languages'])) {
+                    $langs = array_merge($langs, (array) $f['languages']);
+                }
+                if (array_key_exists('category_ids', $f) && $f['category_ids'] !== null && $f['category_ids'] !== []) {
+                    $cats = array_merge($cats, (array) $f['category_ids']);
+                } else {
+                    $hasUnrestrictedCats = true;
+                }
+                if (array_key_exists('media_kinds', $f) && $f['media_kinds'] !== null && $f['media_kinds'] !== []) {
+                    $mediaKinds = array_merge($mediaKinds, (array) $f['media_kinds']);
+                } else {
+                    $hasUnrestrictedMedia = true;
+                }
+            }
+
+            $strictLangs = array_values(array_unique($langs));
+            $strictCats = $cats !== [] ? array_values(array_unique($cats)) : [];
+            $strictMedia = $mediaKinds !== [] ? array_values(array_unique($mediaKinds)) : [];
+
+            if ($strictLangs === [] || ! in_array($story->language, $strictLangs, true)) {
+                return false;
+            }
+            if ($strictCats !== [] && ! in_array($story->category_id, $strictCats, true)) {
+                return false;
+            }
+            if ($strictMedia !== [] && $storyMediaKinds !== [] && empty(array_intersect($strictMedia, $storyMediaKinds))) {
+                return false;
+            }
+
+            $clientPackageIds[$client->id] = $rows->pluck('package_id')->map(fn ($id) => (int) $id)->all();
+            $clientEntitlements[$client->id] = [
+                'languages' => $strictLangs,
+                'category_ids' => ($hasUnrestrictedCats || $cats === []) ? null : array_values(array_unique($cats)),
+                'media_kinds' => $hasUnrestrictedMedia ? null : $strictMedia,
+            ];
+
+            return true;
+        })->values();
+
+        $matchedChannelIds = $matchedClients->flatMap(fn (Client $c) => $c->clientChannels->pluck('id'))->unique()->values()->all();
+        $priorSuccessChannelIds = $matchedChannelIds !== []
+            ? DB::table('deliveries')
+                ->where('deliverable_type', 'story')
+                ->where('deliverable_id', $story->id)
+                ->whereIn('channel_id', $matchedChannelIds)
+                ->whereIn('status', ['sent', 'delivered'])
+                ->distinct()
+                ->pluck('channel_id')
+                ->map(fn ($id) => (int) $id)
+                ->all()
+            : [];
+
+        $existingKeys = $matchedClients->flatMap(
+            fn (Client $c) => $c->clientChannels->map(fn ($ch) => hash('sha256', $story->id.'-'.$ch->id.'-'.$story->version))
+        )->values()->all();
+
+        $presentKeys = $existingKeys !== []
+            ? DB::table('deliveries')
+                ->whereIn('idempotency_key', $existingKeys)
+                ->pluck('idempotency_key')
+                ->all()
+            : [];
+        $presentKeySet = array_flip($presentKeys);
+
+        foreach ($matchedClients as $client) {
+            $this->notifyClientUsers($client->id, $story, 'published', $client->clientUsers);
+            $activeIds = $clientPackageIds[$client->id] ?? [];
+            $ent = $clientEntitlements[$client->id] ?? null;
+
+            foreach ($client->clientChannels as $ch) {
                 $key = hash('sha256', $story->id.'-'.$ch->id.'-'.$story->version);
                 $payloadHash = hash('sha256', $story->body_text ?? '');
 
-                if (DB::table('deliveries')->where('idempotency_key', $key)->exists()) {
+                if (isset($presentKeySet[$key])) {
                     continue;
                 }
 
                 try {
-                    $event = $deliveries->hasPriorSuccess($story->id, $ch->id) ? 'story.updated' : 'story.published';
+                    $event = in_array((int) $ch->id, $priorSuccessChannelIds, true) ? 'story.updated' : 'story.published';
                     $deliveryId = DB::table('deliveries')->insertGetId([
-                        'deliverable_type' => 'story', 'deliverable_id' => $story->id, 'client_id' => $row->client_id, 'channel_id' => $ch->id, 'status' => 'queued', 'attempt_count' => 0, 'idempotency_key' => $key, 'payload_hash' => $payloadHash, 'created_at' => now(),
+                        'deliverable_type' => 'story', 'deliverable_id' => $story->id, 'client_id' => $client->id, 'channel_id' => $ch->id, 'status' => 'queued', 'attempt_count' => 0, 'idempotency_key' => $key, 'payload_hash' => $payloadHash, 'created_at' => now(),
                     ]);
                     $config = is_string($ch->config) ? json_decode($ch->config, true) : $ch->config;
                     if ($ch->type === 'webhook' && ! empty($config['url'])) {
@@ -84,12 +182,12 @@ class FanoutStory implements ShouldQueue
                             continue;
                         }
 
-                        $this->sendWebhook($story, $ch, $config, $event, $key, $clients);
+                        $this->sendWebhook($story, $client, $ch, $event, $key, $clients, $dispatcher, $linkedMediaIds, $activeIds, $ent);
                     } elseif ($ch->type === 'ftp') {
                         PushFtpDelivery::dispatch($deliveryId);
                     } elseif ($ch->type === 'api') {
                         // Pull-based channel: the client pulls via /api/v1/feed with
-                        // its scoped key â€” ledger the availability immediately.
+                        // its scoped key — ledger the availability immediately.
                         DB::table('deliveries')->where('idempotency_key', $key)->update([
                             'status' => 'sent',
                             'sent_at' => now(),
@@ -100,24 +198,18 @@ class FanoutStory implements ShouldQueue
                     if (str_contains($e->getMessage(), 'duplicate') || str_contains($e->getMessage(), 'Unique')) {
                         continue;
                     }
-                    Log::warning('fanout failed', ['client' => $row->client_id, 'channel' => $ch->id, 'error' => $e->getMessage()]);
+                    Log::warning('fanout failed', ['client' => $client->id, 'channel' => $ch->id, 'error' => $e->getMessage()]);
                     $clients->recordChannelFailure($ch->id);
                 }
             }
-        }
 
-        // Email delivery (via clients.notes, not client_channels)
-        $emailClients = Client::whereNotNull('notes')
-            ->where('status', 'active')
-            ->get()
-            ->filter(function ($c) {
-                $notes = is_string($c->notes) ? json_decode($c->notes, true) : ($c->notes ?? []);
-
-                return ! empty($notes['channels']['email']['on']);
-            });
-
-        foreach ($emailClients as $emailClient) {
-            SendStoryEmail::dispatch($story->id, $emailClient->id);
+            // Email delivery (only for entitled matched clients with email channel enabled)
+            if (! empty($client->notes)) {
+                $notes = is_string($client->notes) ? json_decode($client->notes, true) : ($client->notes ?? []);
+                if (! empty($notes['channels']['email']['on'])) {
+                    SendStoryEmail::dispatch($story->id, $client->id);
+                }
+            }
         }
     }
 
@@ -134,12 +226,19 @@ class FanoutStory implements ShouldQueue
             return;
         }
 
-        $distinctClientIds = $recipients->pluck('client_id')->unique();
+        $distinctClientIds = $recipients->pluck('client_id')->unique()->values()->all();
+        $clientsMap = Client::whereIn('id', $distinctClientIds)
+            ->with(['clientUsers' => fn ($q) => $q->where('status', 'active')])
+            ->get()
+            ->keyBy('id');
+
         foreach ($distinctClientIds as $cid) {
-            $this->notifyClientUsers((int) $cid, $story, 'killed');
+            $client = $clientsMap->get((int) $cid);
+            $this->notifyClientUsers((int) $cid, $story, 'killed', $client?->clientUsers);
         }
 
         $channels = ClientChannel::whereIn('id', $recipients->pluck('channel_id')->unique())->get()->keyBy('id');
+        $dispatcher = app(WebhookDispatcher::class);
 
         foreach ($recipients as $r) {
             $ch = $channels->get($r->channel_id);
@@ -158,7 +257,7 @@ class FanoutStory implements ShouldQueue
                 ]);
                 $config = is_string($ch->config) ? json_decode($ch->config, true) : $ch->config;
                 if ($ch->type === 'webhook' && ! empty($config['url'])) {
-                    $this->sendWebhook($story, $ch, $config, 'story.killed', $key, $clients);
+                    $this->sendWebhook($story, $clientsMap->get((int) $r->client_id), $ch, 'story.killed', $key, $clients, $dispatcher);
                 } elseif ($ch->type === 'ftp') {
                     PushFtpDelivery::dispatch($deliveryId);
                 }
@@ -172,35 +271,30 @@ class FanoutStory implements ShouldQueue
         }
     }
 
-    private function sendWebhook(Story $story, ClientChannel $ch, array $config, string $event, string $idempotencyKey, ClientRepository $clients): void
-    {
-        // COS-79: filter the payload media per receiving client's entitlements —
-        // special/package-linked assets only ride to entitled subscribers.
-        $client = Client::find($ch->client_id);
-        $payload = app(WebhookPayloadBuilder::class)->build($story, $event, $client ? app(MediaEntitlementService::class)->visibleMediaFor($client, $story->media) : null);
-        $jsonPayload = json_encode($payload);
-        $secret = $config['signing_secret'] ?? '';
-        $headers = app(WebhookSigner::class)->headers($jsonPayload, $secret, $event);
+    private function sendWebhook(
+        Story $story,
+        ?Client $client,
+        ClientChannel $ch,
+        string $event,
+        string $idempotencyKey,
+        ClientRepository $clients,
+        WebhookDispatcher $dispatcher,
+        ?array $linkedMediaIds = null,
+        ?array $activePackageIds = null,
+        ?array $entitlement = null,
+    ): void {
+        $res = $dispatcher->send($story, $client, $ch, $event, $linkedMediaIds, $activePackageIds, $entitlement);
 
-        try {
-            $response = Http::withHeaders($headers)
-                ->timeout(5)
-                ->withBody($jsonPayload, 'application/json')
-                ->post($config['url']);
-            if ($response->successful()) {
-                DB::table('deliveries')->where('idempotency_key', $idempotencyKey)->update([
-                    'status' => 'sent',
-                    'sent_at' => now(),
-                    'response_code' => $response->status(),
-                    'error' => null,
-                ]);
-                $clients->recordChannelSuccess($ch->id);
-            } else {
-                $this->markDeliveryFailed($idempotencyKey, $response->status(), $response->body());
-                $clients->recordChannelFailure($ch->id);
-            }
-        } catch (\Throwable $e) {
-            $this->markDeliveryFailed($idempotencyKey, null, $e->getMessage());
+        if ($res['ok']) {
+            DB::table('deliveries')->where('idempotency_key', $idempotencyKey)->update([
+                'status' => 'sent',
+                'sent_at' => now(),
+                'response_code' => $res['status'],
+                'error' => null,
+            ]);
+            $clients->recordChannelSuccess($ch->id);
+        } else {
+            $this->markDeliveryFailed($idempotencyKey, $res['status'], (string) $res['error']);
             $clients->recordChannelFailure($ch->id);
         }
     }
@@ -219,10 +313,10 @@ class FanoutStory implements ShouldQueue
         ]);
     }
 
-    private function notifyClientUsers(int $clientId, Story $story, string $action): void
+    private function notifyClientUsers(int $clientId, Story $story, string $action, ?Collection $preloadedUsers = null): void
     {
         try {
-            $clientUsers = ClientUser::where('client_id', $clientId)->where('status', 'active')->get();
+            $clientUsers = $preloadedUsers ?? ClientUser::where('client_id', $clientId)->where('status', 'active')->get();
             if ($clientUsers->isEmpty()) {
                 return;
             }

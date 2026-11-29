@@ -112,35 +112,44 @@ class MediaZipExportService
         $zip->close();
 
         $zipSize = file_exists($tempPath) ? filesize($tempPath) : 0;
-        $storageDisk = 's3';
-        $destinationPath = "exports/{$exportFilename}";
+        $storageDisk = (string) config('unb.media.export_disk', 's3');
+        $exportPrefix = trim((string) config('unb.media.export_prefix', 'exports'), '/');
+        $destinationPath = "{$exportPrefix}/{$exportFilename}";
 
-        // Upload to storage
+        // Upload to storage (ensure temp ZIP is always cleaned up)
         $stream = fopen($tempPath, 'r');
-        Storage::disk($storageDisk)->put($destinationPath, $stream);
-        if (is_resource($stream)) {
-            fclose($stream);
+        try {
+            Storage::disk($storageDisk)->put($destinationPath, $stream);
+        } finally {
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
+            @unlink($tempPath);
         }
-        @unlink($tempPath);
 
-        // Bulk insert download ledger records and increment counts
+        // Bulk insert download ledger records and increment counts atomically
         if (! empty($ledgerRows)) {
-            DB::table('downloads')->insert($ledgerRows);
-            MediaAsset::whereIn('id', $assetIdsToIncrement)->increment('download_count');
+            DB::transaction(function () use ($ledgerRows, $assetIdsToIncrement) {
+                DB::table('downloads')->insert($ledgerRows);
+                MediaAsset::whereIn('id', $assetIdsToIncrement)->increment('download_count');
+            });
         }
 
         // Generate temporary URL
+        $ttlSeconds = (int) config('unb.media.presigned_ttl', 300);
+        $ttlMinutes = max(1, (int) ceil($ttlSeconds / 60));
+
         try {
-            $downloadUrl = Storage::disk($storageDisk)->temporaryUrl($destinationPath, now()->addMinutes(5));
+            $downloadUrl = Storage::disk($storageDisk)->temporaryUrl($destinationPath, now()->addMinutes($ttlMinutes));
         } catch (\Throwable $e) {
             Log::warning('Media export presigned URL fallback', ['path' => $destinationPath, 'error' => $e->getMessage()]);
-            $cdn = rtrim(config("filesystems.disks.{$storageDisk}.url") ?? env('AWS_URL', ''), '/');
-            $downloadUrl = $cdn ? "{$cdn}/{$destinationPath}?expires=".now()->addMinutes(5)->timestamp : url("/storage/{$destinationPath}");
+            $cdn = rtrim((string) (config("filesystems.disks.{$storageDisk}.url") ?? ''), '/');
+            $downloadUrl = $cdn ? "{$cdn}/{$destinationPath}?expires=".now()->addMinutes($ttlMinutes)->timestamp : url("/storage/{$destinationPath}");
         }
 
         return [
             'download_url' => $downloadUrl,
-            'expires_in' => 300,
+            'expires_in' => $ttlSeconds,
             'filename' => $exportFilename,
             'asset_count' => count($assetIdsToIncrement),
             'size_bytes' => $zipSize,

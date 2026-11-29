@@ -1,16 +1,30 @@
 import { Meilisearch } from "meilisearch";
+import { combinedAuthHeaders } from "./auth";
 
 let client: Meilisearch | null = null;
 let tenantToken: string | null = null;
+let cachedAuthKey: string | null = null;
 
-import { authHeaders } from "./auth";
+export function resetSearchClient(): void {
+  client = null;
+  tenantToken = null;
+  cachedAuthKey = null;
+}
 
 export async function getSearchClient(): Promise<{ client: Meilisearch; token: string } | null> {
+  const headers = combinedAuthHeaders();
+  const authKey = JSON.stringify(headers);
+
+  if (authKey !== cachedAuthKey) {
+    resetSearchClient();
+    cachedAuthKey = authKey;
+  }
+
   if (client && tenantToken) return { client, token: tenantToken };
   try {
     const res = await fetch(`${process.env.NEXT_PUBLIC_LARAVEL_URL ?? "http://localhost:8000"}/api/v1/portal/search-token`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", ...authHeaders() },
+      headers: { "Content-Type": "application/json", ...headers },
       cache: "no-store",
     });
     if (!res.ok) return null;
@@ -29,7 +43,7 @@ export async function searchStories(query: string, filter?: string): Promise<Sea
   const ctx = await getSearchClient();
   if (!ctx) return null;
   try {
-    const names = [process.env.NEXT_PUBLIC_MEILISARCH_INDEX ?? "main", "archive"];
+    const names = [process.env.NEXT_PUBLIC_MEILISEARCH_INDEX ?? "main", "archive"];
     const race = await Promise.race([
       Promise.all(names.map((n) => ctx!.client.index(n).search(query, { filter, limit: 20 }))),
       new Promise<null>((_, rej) => setTimeout(() => rej(new Error("timeout")), 5000)),
@@ -42,7 +56,7 @@ export async function searchStories(query: string, filter?: string): Promise<Sea
     });
     return hits;
   } catch {
-    client = null; tenantToken = null;
+    resetSearchClient();
     return null;
   }
 }

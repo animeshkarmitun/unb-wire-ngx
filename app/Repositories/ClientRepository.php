@@ -220,8 +220,9 @@ class ClientRepository
 
     public function activeSubscriptionsFor(int $clientId): Collection
     {
-        return ClientPackage::where('client_id', $clientId)
-            ->where('status', 'active')
+        return ClientPackage::with('package')
+            ->currentlyActive()
+            ->where('client_id', $clientId)
             ->get();
     }
 

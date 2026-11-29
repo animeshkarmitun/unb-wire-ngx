@@ -2,14 +2,13 @@
 
 namespace App\Livewire\Admin;
 
-use App\Jobs\FanoutStory;
-use App\Jobs\ProcessIndexOutbox;
 use App\Repositories\CategoryRepository;
 use App\Repositories\StoryRepository;
 use App\Services\NoteService;
 use App\Services\RbacService;
 use App\Services\StoryFilterService;
 use App\Services\StoryService;
+use App\Support\CsvSanitizer;
 use App\Support\StoryFilter;
 use Illuminate\Support\Facades\Response;
 use Illuminate\Support\Str;
@@ -245,19 +244,7 @@ class NewsList extends Component
                 $this->dispatch('toast', message: 'Story archived.');
             } else {
                 app(RbacService::class)->assertCan($user, app(RbacService::class)->storiesModuleFor($story->language), 'publish');
-                if ($story->status === 'draft') {
-                    $svc->transition($story, 'in_review', $user);
-                    $story->refresh();
-                }
-                if ($story->status === 'in_review') {
-                    $svc->transition($story, 'approved', $user);
-                    $story->refresh();
-                }
-                if ($story->status === 'approved') {
-                    $svc->transition($story, 'published', $user);
-                    dispatch(new FanoutStory($story->id));
-                    dispatch(new ProcessIndexOutbox);
-                }
+                $svc->publishThroughWorkflow($story, $user);
                 $this->dispatch('toast', message: 'Story published to wire feed.');
             }
         } catch (\Throwable $e) {
@@ -294,19 +281,7 @@ class NewsList extends Component
 
         foreach ($stories as $story) {
             try {
-                if ($story->status === 'draft') {
-                    $svc->transition($story, 'in_review', $user);
-                    $story->refresh();
-                }
-                if ($story->status === 'in_review') {
-                    $svc->transition($story, 'approved', $user);
-                    $story->refresh();
-                }
-                if ($story->status === 'approved') {
-                    $svc->transition($story, 'published', $user);
-                    dispatch(new FanoutStory($story->id));
-                    dispatch(new ProcessIndexOutbox);
-                }
+                $svc->publishThroughWorkflow($story, $user);
                 $published++;
             } catch (\Throwable $e) {
                 $failed++;
@@ -352,7 +327,7 @@ class NewsList extends Component
             $handle = fopen('php://output', 'w');
             fputcsv($handle, ['ID', 'Public ID', 'Headline', 'Category', 'Sub Category', 'Status', 'Views', 'Owner', 'Published At', 'Created At']);
             foreach ($stories as $s) {
-                fputcsv($handle, [
+                fputcsv($handle, CsvSanitizer::sanitizeRow([
                     $s->id,
                     $s->public_id,
                     $s->headline,
@@ -363,7 +338,7 @@ class NewsList extends Component
                     $s->owner?->name ?? '',
                     $s->published_at?->toIso8601String() ?? '',
                     $s->created_at?->toIso8601String() ?? '',
-                ]);
+                ]));
             }
             fclose($handle);
         }, $fileName, ['Content-Type' => 'text/csv']);

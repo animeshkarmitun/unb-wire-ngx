@@ -3,6 +3,7 @@
 namespace App\Services\Delivery;
 
 use App\Models\Client;
+use App\Models\ClientPackage;
 use App\Models\MediaAsset;
 use App\Services\Search\EntitlementResolver;
 use Illuminate\Support\Facades\DB;
@@ -43,16 +44,18 @@ class MediaEntitlementService
      * @param  iterable<MediaAsset>  $media
      * @param  array<int, array<int, int>>  $linked
      * @param  array<int, int>  $activeIds
+     * @param  array<string, mixed>|null  $entitlement
      * @return array<int, MediaAsset>
      */
-    public function visibleMediaForWithLinks(Client $client, iterable $media, array $linked, array $activeIds): array
+    public function visibleMediaForWithLinks(Client $client, iterable $media, array $linked, array $activeIds, ?array $entitlement = null): array
     {
         $assets = collect($media)->reject(fn (MediaAsset $m) => $m->isEmbargoed());
         if ($assets->isEmpty()) {
             return [];
         }
 
-        $kinds = app(EntitlementResolver::class)->forClient($client)['media_kinds'] ?? null;
+        $ent = $entitlement ?? app(EntitlementResolver::class)->forClient($client);
+        $kinds = $ent['media_kinds'] ?? null;
         $activeIds = array_map('intval', $activeIds);
 
         return $assets
@@ -99,17 +102,9 @@ class MediaEntitlementService
      */
     public function activePackageIds(Client $client): array
     {
-        return DB::table('client_packages')
-            ->join('packages', 'packages.id', '=', 'client_packages.package_id')
+        return ClientPackage::query()
+            ->currentlyActiveJoined()
             ->where('client_packages.client_id', $client->id)
-            ->where('client_packages.status', 'active')
-            ->where('packages.status', 'active')
-            ->where(function ($q) {
-                $q->whereNull('client_packages.starts_at')->orWhere('client_packages.starts_at', '<=', now());
-            })
-            ->where(function ($q) {
-                $q->whereNull('client_packages.ends_at')->orWhere('client_packages.ends_at', '>', now());
-            })
             ->pluck('packages.id')
             ->map(fn ($id) => (int) $id)
             ->all();

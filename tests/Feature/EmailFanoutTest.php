@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Jobs\FanoutStory;
 use App\Jobs\SendStoryEmail;
 use App\Models\Client;
+use App\Models\ClientPackage;
+use App\Models\Package;
 use App\Models\Story;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
@@ -18,7 +20,13 @@ class EmailFanoutTest extends TestCase
     {
         Queue::fake();
 
+        $pkg = Package::factory()->create([
+            'status' => 'active',
+            'entitlement_filter' => ['languages' => ['en', 'bn'], 'category_ids' => null, 'media_kinds' => ['photo', 'video']],
+        ]);
+
         $clientWithEmail = Client::factory()->create([
+            'status' => 'active',
             'notes' => json_encode([
                 'channels' => [
                     'email' => ['on' => true, 'list' => ['test@example.com']],
@@ -27,6 +35,7 @@ class EmailFanoutTest extends TestCase
         ]);
 
         $clientWithoutEmail = Client::factory()->create([
+            'status' => 'active',
             'notes' => json_encode([
                 'channels' => [
                     'email' => ['on' => false],
@@ -35,10 +44,20 @@ class EmailFanoutTest extends TestCase
         ]);
 
         $clientNoNotes = Client::factory()->create([
+            'status' => 'active',
             'notes' => null,
         ]);
 
-        $story = Story::factory()->create(['status' => 'published']);
+        foreach ([$clientWithEmail, $clientWithoutEmail, $clientNoNotes] as $client) {
+            ClientPackage::create([
+                'client_id' => $client->id,
+                'package_id' => $pkg->id,
+                'status' => 'active',
+                'starts_at' => now()->subDay(),
+            ]);
+        }
+
+        $story = Story::factory()->create(['status' => 'published', 'language' => 'en']);
 
         (new FanoutStory($story->id))->handle();
 

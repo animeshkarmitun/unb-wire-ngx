@@ -13,8 +13,8 @@ class TenantTokenIssuer
 
     public function issueFor(?Client $client, int $ttlMinutes = 30): array
     {
-        $host = config('services.meilisearch.host') ?? env('MEILISEARCH_HOST', 'http://localhost:7700');
-        $key = config('services.meilisearch.key') ?? env('MEILISEARCH_KEY');
+        $host = config('services.meilisearch.host', 'http://127.0.0.1:7700');
+        $key = config('services.meilisearch.key');
 
         if ($client) {
             $cacheKey = "entitlement:client:{$client->id}";

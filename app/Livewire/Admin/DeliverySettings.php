@@ -10,6 +10,7 @@ use App\Models\Setting;
 use App\Services\ApiKeyService;
 use App\Services\Delivery\FtpDiskFactory;
 use App\Services\RbacService;
+use App\Support\CsvSanitizer;
 use App\Support\NetworkGuard;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Support\Collection;
@@ -580,7 +581,7 @@ class DeliverySettings extends Component
     {
         app(RbacService::class)->assertCan(auth()->user(), 'distribution', 'view');
 
-        $downloads = $this->getDownloadsProperty();
+        $downloads = $this->fetchDownloads(null);
 
         $headers = [
             'Content-Type' => 'text/csv',
@@ -592,12 +593,12 @@ class DeliverySettings extends Component
             fputcsv($file, ['Asset', 'License', 'Downloaded by', 'Date']);
 
             foreach ($downloads as $row) {
-                fputcsv($file, [
+                fputcsv($file, CsvSanitizer::sanitizeRow([
                     $row['asset'],
                     $row['license'],
                     $row['downloaded_by'],
                     $row['date'],
-                ]);
+                ]));
             }
 
             fclose($file);
@@ -644,15 +645,27 @@ class DeliverySettings extends Component
 
     public function getDownloadsProperty(): array
     {
+        return $this->fetchDownloads(10);
+    }
+
+    /**
+     * @return array<int, array<string, string>>
+     */
+    private function fetchDownloads(?int $limit): array
+    {
         if (! $this->selectedClientId) {
             return [];
         }
 
-        $records = Download::where('client_id', $this->selectedClientId)
+        $query = Download::where('client_id', $this->selectedClientId)
             ->with(['mediaAsset', 'clientUser'])
-            ->orderByDesc('created_at')
-            ->limit(10)
-            ->get();
+            ->orderByDesc('created_at');
+
+        if ($limit !== null) {
+            $query->limit($limit);
+        }
+
+        $records = $query->get();
 
         return $records->map(function ($d) {
             $assetTitle = $d->mediaAsset?->title ?? 'Media Asset #'.$d->item_id;
