@@ -8,31 +8,24 @@ Behavioral guidelines, architecture standards, quality gates, and AI protocols f
 > 3. `docs/knowledge-inventory/domain.md` (domain summary of the app-data contracts)
 > 4. `docs/knowledge-inventory/decisions.md` (Architecture Decision Log)
 > 5. `app-data/v1-database-design.md` + `docs/knowledge-inventory/architecture.md` / `data-model.md` (if modifying routing, schema, or services)
-> 6. For non-trivial work: `docs/workflow.md` and `docs/task-decomposition-protocol.md` (see §0)
-> 7. **Live Staging & Production Access (Credentials & Safety):** [`.secrets/production-access.md`](.secrets/production-access.md) (gitignored). Contains server IP, SSH access, container topologies (`wire-*`), ports (8090, 3000), credentials, and critical safety rules (One Group ERP on port 80 must never be touched).
+> 6. **Live Staging & Production Access (Credentials & Safety):** [`.secrets/production-access.md`](.secrets/production-access.md) (gitignored). Contains server IP, SSH access, container topologies (`wire-*`), ports (8090, 3000), credentials, and critical safety rules (One Group ERP on port 80 must never be touched).
 
 ---
 
-## 0. Mandatory Workflow (All Work)
+## 0. Development Workflow (Lean Skills-Driven)
 
-**Applies to every agent request** — features, bugfixes, refactors, cleanups, tests, docs.
+**Applies to every agent request** — features, bugfixes, refactors, tests, docs.
 
 | Size | Process |
 |------|---------|
-| **Trivial** — ≤1 file, a few lines, no editorial/status/auth/schema change | Surgical edit + quality gates (§10) |
-| **Non-trivial** — multi-file, domain logic, editorial/wire/subscription/API/schema, or any vague "refactor/improve" request | Full pipeline: task file → plan with checks → implement → verify → **live smoke** → **`unb-wire-reviewer`** → PR handoff |
+| **Small / Focused** — bugfixes, single Linear ticket (`COS-XX`), or isolated UI/API change | Use `systematic-debugging` (for bugs) + `test-driven-development` → surgical change → quality gates (§10) + live smoke (if runtime touched) → `verification-before-completion` → commit/PR |
+| **Large / Multi-Subsystem** — new modules, schema/editorial/entitlement redesigns, cross-app features | Use `brainstorming` → `writing-plans` (save plan in `docs/superpowers/plans/YYYY-MM-DD-<feature>.md` with `Global Constraints`, `Review Focus`, and TDD steps) → implement → quality gates (§10) + live smoke → `verification-before-completion` → commit/PR |
 
-Pipeline detail: [`docs/workflow.md`](docs/workflow.md).
-Agent skills: [`.cursor/skills/unb-wire-workflow/`](.cursor/skills/unb-wire-workflow/), [`.cursor/skills/unb-wire-domain/`](.cursor/skills/unb-wire-domain/).
-Task format: [`docs/task-decomposition-protocol.md`](docs/task-decomposition-protocol.md).
-Task index: [`docs/tasks/README.md`](docs/tasks/README.md).
-Refactor rules: [`docs/refactor-guidelines.md`](docs/refactor-guidelines.md).
-Prompt templates: [`docs/prompt-guide.md`](docs/prompt-guide.md).
-**Before commit (runtime changes):** [`docs/workflow/live-test-runbook.md`](docs/workflow/live-test-runbook.md) — clear compiled caches, then smoke the affected routes/roles.
+- **Skills:** Project skills live in [`.agents/skills/`](.agents/skills/) (load `unb-wire-domain` for editorial/entitlement/cache/distribution work; stack skills cover Laravel, Alpine, PostgreSQL, Meilisearch, Next.js/React, Tailwind v4, Playwright).
+- **Workflow & Runbooks:** [`docs/workflow.md`](docs/workflow.md), [`docs/workflow/live-test-runbook.md`](docs/workflow/live-test-runbook.md), [`docs/workflow/git-strategy.md`](docs/workflow/git-strategy.md).
+- **Git handoff:** After gates pass → **commit → push → PR** (do not re-ask). Merge when PR CI is green per [`docs/workflow/git-strategy.md`](docs/workflow/git-strategy.md). Agent merges to `main` only when explicitly instructed.
 
-**Git handoff:** After gates pass → **commit → push → PR** (do not re-ask). Merge when PR CI is green per [`docs/workflow/git-strategy.md`](docs/workflow/git-strategy.md). Agent merges to `main` only when explicitly instructed.
-
-**Agents must not** skip task decomposition for non-trivial work, expand scope beyond the ask, or commit editorial/feed/API/model changes without a live smoke pass (recorded in Completion Notes).
+**Agents must not** expand scope beyond the ask, fake DOM success without server persistence, or commit editorial/feed/API/model changes without running the required tests and live smoke checks.
 
 ---
 
@@ -163,9 +156,9 @@ Before considering any task done:
 - [ ] Wire feeds and public portal render correctly.
 - [ ] **Runtime changes live-smoked** per `docs/workflow/live-test-runbook.md` (caches cleared, routes hit as relevant role) and recorded in Completion Notes.
 - [ ] Code follows existing style and touches only requested files.
-- [ ] **Schema parity gate** — `php scripts/schema-parity-check.php` passes (FKs/CHECKs/timestamptz/indexes/models match `app-data/v1-database-design.md` + `DEC-011`) per `docs/workflow.md` §6.
+- [ ] **Schema parity gate** — `php scripts/schema-parity-check.php` passes (FKs/CHECKs/timestamptz/indexes/models match `app-data/v1-database-design.md` + `DEC-011`) per `docs/workflow.md` §4.
 - [ ] **No fake success** — persistent state changes (publish, status transitions, notes, media) show success only after server confirms (`$successState`/`$status` re-render or API 200). E2E must assert DB/API (`/admin/news/en` + `/api/v1/portal/feed`), not just DOM.
-- [ ] **No `wire:ignore` overwrite without wrapper** — JS `innerHTML` sync (e.g., live preview) is allowed only inside an explicit `wire:ignore` wrapper; otherwise Livewire morph will be overwritten — see `docs/workflow.md` §8.
+- [ ] **No `wire:ignore` overwrite without wrapper** — JS `innerHTML` sync (e.g., live preview) is allowed only inside an explicit `wire:ignore` wrapper; otherwise Livewire morph will be overwritten — see `docs/workflow.md` §5.
 - [ ] **CI-required checks green** — branch protection requires `php artisan test` (with `--min=85` coverage) + `php scripts/coverage-gate.php` + `npm run build` + `php scripts/schema-parity-check.php` all green before merge. The Playwright suite (`npx playwright test --workers=2`) runs **nightly + on demand** via `.github/workflows/e2e.yml`, NOT on every push — the suite is 283 tests / ~33+ min and known-red on the runner (TODO `M14-COV-028`: fix the reds, then it can return to the push gate). Local devs still run Playwright before handoff. No `Alpine.start()` duplicate — `Alpine` is started by Livewire.
 
 ---
@@ -200,5 +193,3 @@ Update documentation **in the same commit/PR as code** whenever changes affect:
 - **System patterns / Tech stack** → `docs/knowledge-inventory/architecture.md`
 - **Database schema** → `docs/knowledge-inventory/data-model.md`
 - **Agent-critical warnings** → `AGENTS.md`
-
-Full gate: `docs/workflow.md` §10.

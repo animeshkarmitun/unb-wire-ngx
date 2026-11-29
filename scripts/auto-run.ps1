@@ -41,13 +41,13 @@ You are in a fresh session - continue the UNB Wire task pipeline.
    for owner approval between steps):
    - `node scripts/linear-client.cjs get COS-XX` for the full description
    - `node scripts/linear-client.cjs move COS-XX "In Progress"`
-   - Follow the AGENTS.md mandatory workflow for the task size (trivial = surgical
-     fix; non-trivial = task file -> plan -> implement -> tests)
+   - Follow the AGENTS.md lean workflow for the task size (small = TDD/surgical
+     fix; large = writing-plans -> TDD implement -> tests)
    - Quality gates: php -l on changed files, php artisan test, pint, schema-parity
      (if schema touched), npm run build (if frontend touched)
    - Live smoke per docs/workflow/live-test-runbook.md (local routes; for server-
      touching changes use the SSH runbook patterns already in scripts/ history)
-   - Review: mechanical self-review against AGENTS.md standards, note deviations
+   - Verify: run verification-before-completion checks against AGENTS.md invariants
    - Git: branch (or main for docs-only), Conventional Commit with [COS-XX] tag,
      push; PR + `gh pr merge` once CI is green (docs-only commits may push to main
      directly)
