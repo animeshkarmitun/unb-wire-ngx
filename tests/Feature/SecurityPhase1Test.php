@@ -50,7 +50,7 @@ class SecurityPhase1Test extends TestCase
         $editorRole = Role::where('name', 'Editor')->firstOrFail();
         $inactive = User::factory()->create([
             'role_id' => $editorRole->id,
-            'status' => 'inactive',
+            'status' => 'deactivated',
             'password' => Hash::make('SecretPass123!'),
         ]);
 
@@ -90,7 +90,7 @@ class SecurityPhase1Test extends TestCase
         $activeClient = Client::factory()->create(['status' => 'active']);
         $inactivePortalUser = ClientUser::factory()->create([
             'client_id' => $activeClient->id,
-            'status' => 'inactive',
+            'status' => 'deactivated',
             'password' => Hash::make('PortalPass123!'),
         ]);
         $inactToken = $inactivePortalUser->createToken('portal')->plainTextToken;
@@ -132,7 +132,7 @@ class SecurityPhase1Test extends TestCase
         $superRole = Role::where('name', 'Admin')->firstOrFail();
 
         $activeSuper = User::factory()->create(['role_id' => $superRole->id, 'status' => 'active', 'is_superadmin' => true]);
-        $inactiveSuper = User::factory()->create(['role_id' => $superRole->id, 'status' => 'inactive', 'is_superadmin' => true]);
+        $inactiveSuper = User::factory()->create(['role_id' => $superRole->id, 'status' => 'deactivated', 'is_superadmin' => true]);
         $editor = User::factory()->create(['role_id' => $editorRole->id, 'status' => 'active', 'is_superadmin' => false]);
 
         $asset = MediaAsset::create([
@@ -174,9 +174,9 @@ class SecurityPhase1Test extends TestCase
     {
         $distViewerRole = Role::create([
             'name' => 'Dist Viewer',
-            'type' => 'staff',
+            'type' => 'custom',
             'description' => 'Read-only distribution',
-            'is_system' => false,
+            'is_locked' => false,
         ]);
         RolePermission::create([
             'role_id' => $distViewerRole->id,
