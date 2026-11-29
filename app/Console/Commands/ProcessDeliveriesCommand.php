@@ -7,6 +7,7 @@ use App\Models\Setting;
 use App\Models\Story;
 use App\Repositories\ClientRepository;
 use App\Repositories\DeliveryRepository;
+use App\Services\Delivery\MediaEntitlementService;
 use App\Services\Delivery\WebhookPayloadBuilder;
 use App\Services\Delivery\WebhookSigner;
 use Illuminate\Console\Command;
@@ -56,7 +57,7 @@ class ProcessDeliveriesCommand extends Command
                 }
 
                 if ($delivery->deliverable_type === 'story') {
-                    $story = Story::find($delivery->deliverable_id);
+                    $story = Story::with(['category', 'tags', 'media', 'owner'])->find($delivery->deliverable_id);
                     if (! $story) {
                         $delivery->update([
                             'status' => 'failed',
@@ -70,13 +71,19 @@ class ProcessDeliveriesCommand extends Command
                     $event = $story->status === 'killed'
                         ? 'story.killed'
                         : (app(DeliveryRepository::class)->hasPriorSuccess($story->id, $delivery->channel_id, $delivery->id) ? 'story.updated' : 'story.published');
-                    $payload = app(WebhookPayloadBuilder::class)->build($story, $event);
+                    $visibleMedia = $delivery->client
+                        ? app(MediaEntitlementService::class)->visibleMediaFor($delivery->client, $story->media)
+                        : null;
+                    $payload = app(WebhookPayloadBuilder::class)->build($story, $event, $visibleMedia);
                     $jsonPayload = json_encode($payload);
                     $secret = $config['signing_secret'] ?? '';
                     $headers = app(WebhookSigner::class)->headers($jsonPayload, $secret, $event);
 
                     try {
-                        $response = Http::withHeaders($headers)->timeout(5)->post($config['url'], $payload);
+                        $response = Http::withHeaders($headers)
+                            ->timeout(5)
+                            ->withBody($jsonPayload, 'application/json')
+                            ->post($config['url']);
 
                         if ($response->successful()) {
                             $delivery->update([

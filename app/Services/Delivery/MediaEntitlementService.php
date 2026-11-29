@@ -57,7 +57,10 @@ class MediaEntitlementService
 
         return $assets
             ->filter(function (MediaAsset $m) use ($kinds, $linked, $activeIds) {
-                if (is_array($kinds) && $kinds !== [] && ! in_array($m->kind, $kinds, true)) {
+                if ($activeIds === []) {
+                    return false;
+                }
+                if (is_array($kinds) && ! in_array($m->kind, $kinds, true)) {
                     return false;
                 }
 

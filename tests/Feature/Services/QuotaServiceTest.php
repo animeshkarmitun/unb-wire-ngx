@@ -58,12 +58,12 @@ class QuotaServiceTest extends TestCase
         $this->client = Client::factory()->create();
     }
 
-    public function test_get_usage_returns_null_quotas_when_no_tier(): void
+    public function test_get_usage_returns_zero_quotas_when_no_active_package(): void
     {
         $usage = $this->svc->getUsage($this->client);
 
-        $this->assertNull($usage['stories_quota']);
-        $this->assertNull($usage['media_quota']);
+        $this->assertSame(0, $usage['stories_quota']);
+        $this->assertSame(0, $usage['media_quota']);
         $this->assertEquals(0, $usage['stories_used']);
         $this->assertEquals(0, $usage['media_used']);
     }
@@ -104,8 +104,9 @@ class QuotaServiceTest extends TestCase
         $this->assertEquals(50, $usage['media_quota']);
     }
 
-    public function test_can_download_story_true_when_no_quota(): void
+    public function test_can_download_story_true_when_unlimited_package(): void
     {
+        $this->attachPackage(null, null);
         $this->assertTrue($this->svc->canDownloadStory($this->client));
     }
 
@@ -129,9 +130,16 @@ class QuotaServiceTest extends TestCase
         $this->assertTrue($this->svc->canDownloadStory($this->client));
     }
 
-    public function test_can_download_media_true_when_no_quota(): void
+    public function test_can_download_media_true_when_unlimited_package(): void
     {
+        $this->attachPackage(null, null);
         $this->assertTrue($this->svc->canDownloadMedia($this->client));
+    }
+
+    public function test_can_download_denied_when_no_active_package(): void
+    {
+        $this->assertFalse($this->svc->canDownloadStory($this->client));
+        $this->assertFalse($this->svc->canDownloadMedia($this->client));
     }
 
     public function test_can_download_media_false_when_exceeded(): void

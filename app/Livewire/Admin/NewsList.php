@@ -224,6 +224,8 @@ class NewsList extends Component
 
         $story = app(StoryRepository::class)->findOrFail($this->selectedId);
         $user = auth()->user();
+        $rbac = app(RbacService::class);
+        $rbac->assertCan($user, $rbac->storiesModuleFor($story->language), 'edit');
 
         app(NoteService::class)->add($story, $user, $this->noteText);
         $this->noteText = '';
@@ -340,6 +342,9 @@ class NewsList extends Component
 
     public function export(): StreamedResponse
     {
+        $rbac = app(RbacService::class);
+        $rbac->assertCan(auth()->user(), $rbac->storiesModuleFor($this->language), 'view');
+
         $stories = app(StoryRepository::class)->exportQuery($this->filter());
         $fileName = 'unb-stories-'.$this->language.'-'.now()->format('Ymd-His').'.csv';
 

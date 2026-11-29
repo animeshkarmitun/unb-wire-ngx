@@ -43,7 +43,9 @@
                     <a href="{{ route('dashboard') }}" class="px-7 py-3 rounded-xl bg-[#e5484d] text-white font-semibold hover:bg-[#d13438] transition">Go to Dashboard →</a>
                 @else
                     <a href="{{ route('login') }}" class="px-7 py-3 rounded-xl bg-[#e5484d] text-white font-semibold hover:bg-[#d13438] transition">Staff Log in →</a>
+                    @if(Route::has('register'))
                     <a href="{{ route('register') }}" class="px-7 py-3 rounded-xl bg-white border border-[#eceae5] font-medium hover:border-[#16204a] transition">Create account</a>
+                    @endif
                 @endauth
             </div>
             <div class="mt-10 flex flex-wrap gap-6 text-sm">

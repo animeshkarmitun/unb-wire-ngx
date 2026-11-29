@@ -54,13 +54,18 @@ class HtmlSanitizer
                         continue;
                     }
                     if (in_array($name, ['href', 'src'], true)) {
-                        $v = trim(strtolower($val));
-                        if (str_starts_with($v, 'javascript:') || str_starts_with($v, 'data:text/html') || str_starts_with($v, 'vbscript:')) {
+                        $normalized = preg_replace('/[\x00-\x20]+/', '', strtolower($val)) ?? '';
+                        if (str_starts_with($normalized, 'javascript:') || str_starts_with($normalized, 'data:text/html') || str_starts_with($normalized, 'vbscript:')) {
                             $toRemove[] = $name;
 
                             continue;
                         }
-                        if ($name === 'src' && ! preg_match('#^(https?://|/|data:image/(png|jpeg|gif|webp);base64,)#i', $val)) {
+                        if ($name === 'href' && ! preg_match('#^(https?://|/|mailto:|tel:|\#)#i', $normalized)) {
+                            $toRemove[] = $name;
+
+                            continue;
+                        }
+                        if ($name === 'src' && ! preg_match('#^(https?://|/|data:image/(png|jpeg|gif|webp);base64,)#i', trim($val))) {
                             $toRemove[] = $name;
 
                             continue;

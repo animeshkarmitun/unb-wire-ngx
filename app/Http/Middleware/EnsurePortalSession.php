@@ -30,10 +30,19 @@ class EnsurePortalSession
             return response()->json(['message' => 'Unauthenticated'], 401);
         }
 
+        if ($user->status !== 'active') {
+            return response()->json(['message' => 'Account deactivated'], 403);
+        }
+
+        $client = $user->client;
+        if (! $client || $client->status !== 'active') {
+            return response()->json(['message' => 'Client suspended'], 403);
+        }
+
         $user->withAccessToken($accessToken);
         $request->setUserResolver(fn () => $user);
         $request->attributes->set('clientUser', $user);
-        $request->attributes->set('client', $user->client);
+        $request->attributes->set('client', $client);
 
         return $next($request);
     }

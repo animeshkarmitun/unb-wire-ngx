@@ -112,7 +112,7 @@ class PushFtpDelivery implements ShouldQueue
             }
 
             Notification::sendNow($users, new ClientStoryNotification('story.ftp_failed', [
-                'title' => 'FTP delivery failed â€” '.$story->headline,
+                'title' => 'FTP delivery failed — '.$story->headline,
                 'message' => 'This story could not be delivered to your FTP channel after repeated attempts. You can read or download it from the portal.',
                 'story_id' => $story->id,
                 'public_id' => (string) $story->public_id,

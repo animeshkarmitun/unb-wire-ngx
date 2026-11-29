@@ -21,25 +21,25 @@ class QuotaService
         $mediaQuota = $limits['media_quota'];
 
         $now = now();
+        $monthStart = $now->copy()->startOfMonth();
+        $monthEnd = $now->copy()->endOfMonth();
+
         $deliveriesCount = Delivery::where('client_id', $client->id)
             ->where('deliverable_type', 'story')
             ->where('status', 'sent')
-            ->whereYear('created_at', $now->year)
-            ->whereMonth('created_at', $now->month)
+            ->whereBetween('created_at', [$monthStart, $monthEnd])
             ->count();
 
         $storyDownloadsCount = Download::where('client_id', $client->id)
             ->where('item_type', 'story')
-            ->whereYear('created_at', $now->year)
-            ->whereMonth('created_at', $now->month)
+            ->whereBetween('created_at', [$monthStart, $monthEnd])
             ->count();
 
         $storiesUsed = $deliveriesCount + $storyDownloadsCount;
 
         $mediaUsed = Download::where('client_id', $client->id)
             ->where('item_type', 'media')
-            ->whereYear('created_at', $now->year)
-            ->whereMonth('created_at', $now->month)
+            ->whereBetween('created_at', [$monthStart, $monthEnd])
             ->count();
 
         return [
@@ -62,6 +62,7 @@ class QuotaService
             ->join('packages', 'packages.id', '=', 'client_packages.package_id')
             ->where('client_packages.client_id', $client->id)
             ->where('client_packages.status', 'active')
+            ->where('packages.status', 'active')
             ->where(function ($q) {
                 $q->whereNull('client_packages.starts_at')->orWhere('client_packages.starts_at', '<=', now());
             })
@@ -103,7 +104,11 @@ class QuotaService
      */
     private function unionQuota(array $values): ?int
     {
-        if ($values === [] || in_array(null, $values, true)) {
+        if ($values === []) {
+            return 0;
+        }
+
+        if (in_array(null, $values, true)) {
             return null;
         }
 

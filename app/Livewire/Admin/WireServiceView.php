@@ -55,14 +55,7 @@ class WireServiceView extends Component
 
     public function saveConfig(): void
     {
-        try {
-            app(RbacService::class)->assertCan(auth()->user(), 'settings', 'edit');
-        } catch (\Throwable $e) {
-            // fallback if user is admin
-            if (auth()->user()?->role?->code !== 'admin') {
-                throw $e;
-            }
-        }
+        app(RbacService::class)->assertCan(auth()->user(), 'settings', 'edit');
 
         $this->validate([
             'wireName' => 'required|string|min:2|max:120',

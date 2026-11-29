@@ -543,8 +543,10 @@ class RolesManager extends Component
         $this->dispatch('toast', message: $target->name.' superadmin '.($target->is_superadmin ? 'granted' : 'revoked'));
     }
 
-    public function resendInvite(int $userId): void
+    public function resendInvite(int $userId, RbacService $rbac): void
     {
+        $rbac->assertCan(auth()->user(), 'settings', 'edit');
+
         $target = User::findOrFail($userId);
         $this->dispatch('toast', message: 'Invite re-sent to '.$target->email);
     }
@@ -600,7 +602,9 @@ class RolesManager extends Component
     {
         $roles = Role::with(['permissions', 'users'])->withCount('users')->orderBy('id')->get();
         $people = User::with('role')->orderBy('name')->get();
-        $audits = DB::table('audit_logs')->orderByDesc('created_at')->orderByDesc('id')->limit(15)->get();
+        $audits = (auth()->check() && app(RbacService::class)->can(auth()->user(), 'audit', 'view'))
+            ? DB::table('audit_logs')->orderByDesc('created_at')->orderByDesc('id')->limit(15)->get()
+            : collect();
 
         $editingRole = $this->editingRoleId ? Role::with('users')->find($this->editingRoleId) : null;
 

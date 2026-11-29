@@ -55,6 +55,8 @@ class StoryView extends Component
 
     public function compareVersions(): void
     {
+        app(RbacService::class)->assertCan(auth()->user(), 'history', 'view');
+
         if (! $this->diffA || ! $this->diffB || $this->diffA === $this->diffB) {
             $this->dispatch('toast', message: 'Select two different versions to compare');
 
@@ -104,6 +106,9 @@ class StoryView extends Component
 
     public function confirmRestore(): void
     {
+        $rbac = app(RbacService::class);
+        $rbac->assertCan(auth()->user(), $rbac->storiesModuleFor($this->story->language), 'edit');
+
         if (! $this->restoreTarget) {
             return;
         }

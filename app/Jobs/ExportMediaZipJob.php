@@ -27,11 +27,8 @@ class ExportMediaZipJob implements ShouldQueue
 
     public function handle(MediaZipExportService $service): array
     {
-        $assets = MediaAsset::clientVisible()->whereIn('public_id', $this->assetIds)
-            ->when(
-                count(array_filter($this->assetIds, 'is_numeric')) > 0,
-                fn ($q) => $q->orWhereIn('id', array_filter($this->assetIds, 'is_numeric'))
-            )
+        $assets = MediaAsset::clientVisible()
+            ->whereIdentifiers($this->assetIds)
             ->get();
 
         return $service->export($assets, $this->client, $this->clientUserId, $this->variant);

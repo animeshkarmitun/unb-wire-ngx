@@ -3,7 +3,9 @@
 namespace Tests\Feature;
 
 use App\Models\Client;
+use App\Models\ClientPackage;
 use App\Models\MediaAsset;
+use App\Models\Package;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\ApiKeyService;
@@ -113,6 +115,15 @@ class MediaFileTest extends TestCase
     public function test_client_presigned_download_returns_signed_media_file_url(): void
     {
         $client = Client::factory()->create(['status' => 'active']);
+        $pkg = Package::factory()->create([
+            'entitlement_filter' => ['languages' => ['en', 'bn'], 'category_ids' => null, 'media_kinds' => ['photo', 'video']],
+        ]);
+        ClientPackage::create([
+            'client_id' => $client->id,
+            'package_id' => $pkg->id,
+            'status' => 'active',
+            'starts_at' => now()->subDay(),
+        ]);
         [, $raw] = app(ApiKeyService::class)->issue($client, 'key', ['feed:read', 'media:read']);
         $asset = $this->makeAsset();
 

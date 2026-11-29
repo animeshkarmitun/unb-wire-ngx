@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\EnsureActiveStaff;
 use App\Http\Middleware\EnsureClientApiKey;
 use App\Http\Middleware\EnsurePortalSession;
 use App\Http\Middleware\EnsureRbac;
@@ -18,8 +19,12 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->web(append: SecurityHeaders::class);
+        $middleware->web(append: [
+            SecurityHeaders::class,
+            EnsureActiveStaff::class,
+        ]);
         $middleware->alias([
+            'active.staff' => EnsureActiveStaff::class,
             'rbac' => EnsureRbac::class,
             'client.api' => EnsureClientApiKey::class,
             'portal.session' => EnsurePortalSession::class,

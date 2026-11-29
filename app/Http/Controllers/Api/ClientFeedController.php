@@ -34,11 +34,13 @@ class ClientFeedController extends Controller
         $client = $request->attributes->get('client');
         if ($client) {
             $ent = $this->entitlementResolver->forClient($client);
-            if (! empty($ent['languages'])) {
+            if (empty($ent['languages'])) {
+                $q->whereRaw('1 = 0');
+            } else {
                 $q->whereIn('language', $ent['languages']);
-            }
-            if (! empty($ent['category_ids'])) {
-                $q->whereIn('category_id', $ent['category_ids']);
+                if (! empty($ent['category_ids'])) {
+                    $q->whereIn('category_id', $ent['category_ids']);
+                }
             }
         }
 
@@ -77,6 +79,6 @@ class ClientFeedController extends Controller
             return ['data' => $stories, 'cursor' => $cursor];
         });
 
-        return response()->json($payload)->header('Cache-Control', 'public, max-age=60');
+        return response()->json($payload)->header('Cache-Control', 'private, max-age=60');
     }
 }

@@ -8,8 +8,10 @@ use App\Models\ClientChannel;
 use App\Models\ClientPackage;
 use App\Models\Package;
 use App\Models\Role;
+use App\Repositories\AuditLogRepository;
 use App\Services\Billing\QuotaService;
 use App\Services\Delivery\FtpDiskFactory;
+use App\Support\NetworkGuard;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Crypt;
@@ -214,7 +216,7 @@ class ClientService
                 'client_id' => $clientId,
                 'name' => $contact ?: 'News Desk',
                 'email' => $email,
-                'password' => Hash::make('password'),
+                'password' => Hash::make(Str::password(16)),
                 'client_role_id' => $clientRoleId,
                 'can_manage_delivery' => true,
                 'status' => 'active',
@@ -262,11 +264,11 @@ class ClientService
             }
 
             if (in_array('api', $channels)) {
-                $apiKey = 'unb_live_'.Str::random(16);
+                $apiKey = 'unb_live_'.Str::random(40);
                 DB::table('client_channels')->insert([
                     'client_id' => $clientId,
                     'type' => 'api',
-                    'config' => json_encode(['endpoint' => '', 'key' => $apiKey, 'url' => '', 'health' => 'ok', 'signing_secret' => Str::random(40)]),
+                    'config' => json_encode(['endpoint' => '', 'key_hint' => substr($apiKey, -4), 'url' => '', 'health' => 'ok', 'signing_secret' => Str::random(40)]),
                     'status' => 'active',
                     'failure_count' => 0,
                     'created_at' => now(),
@@ -277,7 +279,7 @@ class ClientService
                     'client_id' => $clientId,
                     'name' => 'Default API Key',
                     'key_hash' => hash('sha256', $apiKey),
-                    'scopes' => json_encode(['feed:read', 'media:download']),
+                    'scopes' => json_encode(['feed:read', 'media:read']),
                     'rate_limit_rpm' => 60,
                     'created_at' => now(),
                 ]);
@@ -425,11 +427,17 @@ class ClientService
 
     public function saveFtpCredentials(Client $client, string $host, string $user, string $port, string $pass): void
     {
+        $cleanHost = trim($host);
+        $cleanPort = (int) (trim($port) ?: 21);
+        if ($cleanHost !== '') {
+            NetworkGuard::assertSafeHost($cleanHost, $cleanPort);
+        }
+
         $ftpChan = $client->clientChannels->firstWhere('type', 'ftp');
         $config = [
-            'host' => trim($host),
+            'host' => $cleanHost,
             'username' => trim($user),
-            'port' => trim($port) ?: '21',
+            'port' => (string) $cleanPort,
             'password' => Crypt::encryptString($pass),
             'health' => 'ok',
         ];
@@ -455,11 +463,12 @@ class ClientService
 
     public function regenerateApiKey(Client $client): string
     {
-        $newKey = 'unb_live_'.Str::random(16);
+        $newKey = 'unb_live_'.Str::random(40);
 
         $apiChan = $client->clientChannels->firstWhere('type', 'api');
         $config = $apiChan?->config ?? [];
-        $config['key'] = $newKey;
+        unset($config['key']);
+        $config['key_hint'] = substr($newKey, -4);
 
         if ($apiChan) {
             $apiChan->update(['config' => $config]);
@@ -473,10 +482,11 @@ class ClientService
             ]);
         }
 
-        ClientApiKey::updateOrCreate(
+        $key = ClientApiKey::updateOrCreate(
             ['client_id' => $client->id, 'name' => 'Default Wire API Key'],
-            ['key_hash' => hash('sha256', $newKey), 'scopes' => json_encode(['feed:read', 'media:download']), 'rate_limit_rpm' => 60]
+            ['key_hash' => hash('sha256', $newKey), 'scopes' => ['feed:read', 'media:read'], 'rate_limit_rpm' => 60]
         );
+        app(AuditLogRepository::class)->log('api_key.regenerated', 'ClientApiKey', (int) $key->id, ['client_id' => $client->id]);
 
         $meta = $this->getClientMeta($client);
         $meta['activity'] = array_merge([
@@ -489,11 +499,16 @@ class ClientService
 
     public function saveWebhookUrl(Client $client, string $webhookUrl): void
     {
+        $cleanUrl = trim($webhookUrl);
+        if ($cleanUrl !== '') {
+            NetworkGuard::assertSafeWebhookUrl($cleanUrl);
+        }
+
         $apiChan = $client->clientChannels->firstWhere('type', 'api')
             ?? $client->clientChannels->firstWhere('type', 'webhook');
         if ($apiChan) {
             $config = $apiChan->config;
-            $config['url'] = trim($webhookUrl);
+            $config['url'] = $cleanUrl;
             $apiChan->update(['config' => $config]);
         }
     }
@@ -512,7 +527,7 @@ class ClientService
         $meta['addons'] = $addons;
         $addonsStr = ! empty($addons) ? ' + '.implode(', ', $addons) : '';
 
-        $effective = strtolower(explode(' Ã¢â‚¬â€', $effectiveText)[0]);
+        $effective = strtolower(explode(' — ', $effectiveText)[0]);
         $meta['activity'] = array_merge([
             ['c' => '#3b6fe0', 't' => "Package updated Ã¢â€ â€™ {$packageName}{$addonsStr} ({$effective})", 'w' => 'Just now'],
         ], $meta['activity'] ?? []);
