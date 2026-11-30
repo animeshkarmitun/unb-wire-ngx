@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\AiGeneration;
+use App\Models\Story;
 use App\Services\Ai\AiProvider;
 use App\Services\Ai\FactGuard;
 use App\Services\Ai\OpenAiProvider;
@@ -90,6 +91,32 @@ class AiService
         $pack['new_facts'] = $newFacts;
 
         return $pack;
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public function suggestionsForStory(int $storyId): array
+    {
+        $row = AiGeneration::where('story_id', $storyId)->where('kind', 'en_tags')->latest('id')->first();
+        $pack = $row?->pack ?? null;
+        $pack = is_string($pack) ? json_decode($pack, true) : $pack;
+        $tags = is_array($pack) ? ($pack['tags'] ?? []) : [];
+
+        return is_array($tags)
+            ? array_values(array_filter($tags, fn ($t) => is_string($t) && $t !== ''))
+            : [];
+    }
+
+    public function recordAppliedEvent(Story $story, string $field, ?int $actorId = null): void
+    {
+        $story->events()->create([
+            'actor_id' => $actorId ?? auth()->id(),
+            'action' => 'ai_applied',
+            'from_status' => $story->status,
+            'to_status' => $story->status,
+            'payload' => ['fields' => [$field]],
+        ]);
     }
 
     private function resolveProvider(): AiProvider

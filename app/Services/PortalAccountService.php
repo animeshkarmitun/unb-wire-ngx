@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Mail\SendPortalInvite;
 use App\Models\Client;
 use App\Models\ClientUser;
+use App\Models\Role;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
@@ -82,6 +83,29 @@ class PortalAccountService
         ]);
 
         return $user;
+    }
+
+    public function findUserOrFail(int $userId): ClientUser
+    {
+        return ClientUser::findOrFail($userId);
+    }
+
+    public function toggleDeliveryManager(ClientUser $user): ClientUser
+    {
+        $next = ! $user->can_manage_delivery;
+        $user->update(['can_manage_delivery' => $next]);
+
+        $this->logAudit('portal_user.delivery_manager_toggled', 'client_user', $user->id, [
+            'message' => '<b>'.e($user->name).'</b> '.($next ? 'can now manage FTP delivery' : 'can no longer manage FTP delivery'),
+            'color' => 'var(--blue, #3b6fe0)',
+        ]);
+
+        return $user;
+    }
+
+    public function clientRoleOptions(): array
+    {
+        return Role::where('type', 'client')->pluck('name', 'id')->toArray();
     }
 
     private function logAudit(string $action, string $entityType, int $entityId, array $diff): void

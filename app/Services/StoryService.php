@@ -9,6 +9,9 @@ use App\Models\Story;
 use App\Models\StoryNote;
 use App\Models\User;
 use App\Repositories\AuditLogRepository;
+use App\Repositories\CategoryRepository;
+use App\Repositories\StoryRepository;
+use App\Support\DisplayPrefs;
 use App\Support\FeedCache;
 use App\Support\IndexOutbox;
 use Carbon\Carbon;
@@ -329,5 +332,138 @@ class StoryService
         IndexOutbox::enqueue('staff', $story->public_id);
 
         return $updated;
+    }
+
+    /**
+     * Create or update a story draft from wizard inputs, sync media/tags, and run duplicate + AI tag checks.
+     *
+     * @return array{story: Story, clean_html: string, dup_matches: array<int, array<string, mixed>>, en_tag_suggestions: array<int, string>}
+     */
+    public function saveWizardDraft(?int $storyId, array $input, User $actor): array
+    {
+        $attachedMedia = $input['attached_media'] ?? [];
+        $cleanHtml = HtmlSanitizer::clean((string) ($input['body_html'] ?: '<p></p>'));
+        $cleanHtml = $this->stripUnattachedInlineImgs($cleanHtml, $attachedMedia);
+
+        $catId = ! empty($input['category_id'])
+            ? (int) $input['category_id']
+            : app(CategoryRepository::class)->findFirstRoot()?->id;
+        $subCatId = ! empty($input['sub_category_id']) ? (int) $input['sub_category_id'] : null;
+
+        $data = [
+            'language' => $input['language'],
+            'headline' => $input['headline'] ?: 'Untitled Draft',
+            'sub_head' => $input['sub_head'] ?: null,
+            'brief' => $input['brief'] ?: '—',
+            'body_html' => $cleanHtml,
+            'body_text' => HtmlSanitizer::text($cleanHtml),
+            'category_id' => $catId,
+            'sub_category_id' => $subCatId,
+            'dateline_city' => $input['dateline_city'] ?: null,
+            'dateline_at' => ! empty($input['dateline_at']) ? $this->parseDhakaTimestamp((string) $input['dateline_at']) : null,
+            'is_breaking' => ! empty($input['is_breaking']) || ($input['priority'] ?? '') === 'flash',
+            'priority' => $input['priority'] ?? 'routine',
+            'embargo_until' => ! empty($input['embargo_until']) ? $this->parseDhakaTimestamp((string) $input['embargo_until']) : null,
+            'ai_touched' => ! empty($input['ai_touched']) ? $input['ai_touched'] : null,
+            'word_count' => str_word_count(strip_tags($cleanHtml)),
+        ];
+
+        $repo = app(StoryRepository::class);
+        if ($storyId) {
+            $story = $repo->findOrFail($storyId);
+            $story = $this->updateDraft($story, $data, $story->version, $actor);
+        } else {
+            $story = $this->createDraft($data, $actor);
+        }
+
+        $repo->syncMedia(
+            $story->id,
+            $input['featured_media_id'] ?? null,
+            (string) ($input['featured_caption'] ?? ''),
+            $attachedMedia
+        );
+        $repo->syncTags($repo->findOrFail($story->id), $input['tags'] ?? []);
+
+        $dupMatches = app(DuplicateDetectionService::class)->matches(
+            (string) ($input['headline'] ?? ''),
+            HtmlSanitizer::text($cleanHtml),
+            (string) $input['language'],
+            (int) $story->id,
+        );
+
+        return [
+            'story' => $story,
+            'clean_html' => $cleanHtml,
+            'dup_matches' => $dupMatches,
+            'en_tag_suggestions' => app(AiService::class)->suggestionsForStory($story->id),
+        ];
+    }
+
+    /**
+     * Check high-similarity duplicate guard and publish story atomically.
+     *
+     * @return array{blocked: bool, dupes: array<int, array<string, mixed>>, story: Story}
+     */
+    public function publishWithDuplicateGuard(Story $story, User $actor, ?Carbon $customPublishedAt, string $dupOverrideReason = ''): array
+    {
+        $dupes = app(DuplicateDetectionService::class)->matches(
+            $story->headline,
+            $story->body_text ?? '',
+            $story->language,
+            (int) $story->id,
+        );
+        $high = array_values(array_filter($dupes, fn ($m) => $m['level'] === DuplicateDetectionService::LEVEL_HIGH));
+
+        if ($high !== []) {
+            $reason = trim($dupOverrideReason);
+            if (mb_strlen($reason) < 5 || mb_strlen($reason) > 500) {
+                return ['blocked' => true, 'dupes' => $dupes, 'story' => $story];
+            }
+
+            $this->audit->log('publish.duplicate_override', 'Story', (int) $story->id, [
+                'reason' => $reason,
+                'matched' => array_map(fn ($m) => $m['public_id'], $high),
+            ]);
+        }
+
+        $published = $this->publishThroughWorkflow($story, $actor, $customPublishedAt);
+
+        return ['blocked' => false, 'dupes' => $dupes, 'story' => $published->refresh()];
+    }
+
+    public function listVersionHistory(int $storyId): array
+    {
+        $story = app(StoryRepository::class)->findOrFail($storyId);
+
+        return $story->versions()
+            ->with('creator:id,name')
+            ->orderByDesc('version')
+            ->get()
+            ->map(fn ($v) => [
+                'version' => $v->version,
+                'creator' => $v->creator?->name ?? 'System',
+                'created_at' => DisplayPrefs::format($v->created_at),
+            ])
+            ->all();
+    }
+
+    private function stripUnattachedInlineImgs(string $cleanHtml, array $attachedMedia): string
+    {
+        $attachedIds = collect($attachedMedia)->pluck('id')->map(fn ($v) => (int) $v);
+
+        return (string) preg_replace_callback(
+            '/<img\b[^>]*\bdata-media-id="(\d+)"[^>]*>/i',
+            fn ($m) => $attachedIds->contains((int) $m[1]) ? $m[0] : '',
+            $cleanHtml
+        );
+    }
+
+    private function parseDhakaTimestamp(string $input): ?string
+    {
+        try {
+            return Carbon::parse($input, 'Asia/Dhaka')->utc()->toDateTimeString();
+        } catch (\Throwable) {
+            return $input;
+        }
     }
 }

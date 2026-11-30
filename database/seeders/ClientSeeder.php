@@ -310,11 +310,39 @@ class ClientSeeder extends Seeder
                     'usage' => $c['usage'],
                     'note_text' => $c['notes'],
                     'pause_reason' => $c['pause_reason'] ?? null,
-                    'activity' => $c['activity'],
                 ]),
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
+
+            foreach ($c['activity'] ?? [] as $act) {
+                DB::table('audit_logs')->insert([
+                    'actor_type' => 'system',
+                    'actor_id' => null,
+                    'action' => 'client.seeded_activity',
+                    'entity_type' => 'client',
+                    'entity_id' => $clientId,
+                    'diff' => json_encode(['message' => $act['t'] ?? '', 'color' => $act['c'] ?? '#3b6fe0']),
+                    'correlation_id' => (string) Str::uuid(),
+                    'created_at' => now(),
+                ]);
+            }
+
+            if (! empty($c['billing_email'])) {
+                DB::table('client_channels')->insert([
+                    'client_id' => $clientId,
+                    'type' => 'email',
+                    'config' => json_encode([
+                        'list' => [$c['billing_email']],
+                        'alerts' => ['breaking' => true, 'media_pack' => true, 'exclusive' => true, 'saved_search' => false],
+                        'health' => $c['status'] === 'closed' ? 'off' : 'ok',
+                    ]),
+                    'status' => $c['status'] === 'closed' ? 'disabled' : 'active',
+                    'failure_count' => 0,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
 
             // Seed Users
             foreach ($c['contacts'] as $contact) {

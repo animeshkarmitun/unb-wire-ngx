@@ -205,9 +205,11 @@ class DeliverySettingsTest extends TestCase
             ->call('saveAlertSettings')
             ->assertDispatched('toast', message: '✓ Alert settings saved');
 
-        $client = Client::find($this->client->id);
-        $notes = is_string($client->notes) ? json_decode($client->notes, true) : $client->notes;
-        $this->assertTrue($notes['channels']['email']['alerts']['saved_search']);
+        $emailChannel = ClientChannel::where('client_id', $this->client->id)
+            ->where('type', 'email')
+            ->first();
+        $this->assertNotNull($emailChannel);
+        $this->assertTrue($emailChannel->config['alerts']['saved_search'] ?? false);
     }
 
     public function test_download_history_renders_and_exports_csv(): void

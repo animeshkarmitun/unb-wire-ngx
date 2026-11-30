@@ -148,4 +148,28 @@ class QuotaService
             throw new HttpException(429, 'Monthly story quota exceeded.');
         }
     }
+
+    /**
+     * Persist per-client quota overrides and return recalculated usage.
+     */
+    public function saveClientOverrides(Client $client, ?int $storiesQuota, ?int $mediaQuota, ?int $actorId = null): array
+    {
+        ClientEntitlementOverride::updateOrCreate(
+            ['client_id' => $client->id],
+            [
+                'override_stories_quota' => $storiesQuota !== null,
+                'stories_quota' => $storiesQuota,
+                'override_media_quota' => $mediaQuota !== null,
+                'media_quota' => $mediaQuota,
+                'updated_by' => $actorId ?? auth()->id(),
+            ]
+        );
+
+        return $this->getUsage($client->fresh());
+    }
+
+    public function clearClientOverrides(int $clientId): void
+    {
+        ClientEntitlementOverride::where('client_id', $clientId)->delete();
+    }
 }

@@ -458,3 +458,27 @@ Audit Phase 3A addressed input-parsing edge cases (byte-level Bangla duplicate d
 - Disguised HTML/SVG/PHP payloads and XML bomb/XXE DOCX uploads fail safely at intake/import.
 - Client feed keys without `feed:read` are rejected (`403`) at middleware boundaries, and media payloads no longer leak sequential database IDs.
 - All web and admin routes remain cacheable (`php artisan route:cache`).
+
+---
+
+## `DEC-023`: Client Channel/Audit Migration & Livewire God-Component Decomposition (Phase 3B)
+
+### Context
+
+Following Phase 3A hardening, two structural debts remained: (1) `clients.notes` still held operational email alert configuration (`channels.email`) and timeline events (`activity`) inside a JSON string because `client_channels_type_check` only permitted `('api','ftp','webhook')`, and (2) six admin Livewire components (`AddNews`, `ClientsManager`, `DeliverySettings`, `PhotoManager`, `PackagesManager`, `RolesManager`) mixed persistence, external I/O, and duplicated upload/channel logic directly with UI state.
+
+### Decision
+
+- **First-Class `email` Channels & `audit_logs` Client Activity:** Migration `2026_11_30_000001_add_email_channel_type_and_backfill_client_notes.php` expands `client_channels_type_check` to `('api','ftp','webhook','email')` and backfills existing `clients.notes.channels.email` entries. All writes now target `client_channels` (`type = 'email'`) via `ClientRepository::upsertEmailChannel()` and `audit_logs` (`entity_type = 'client'`) via `AuditLogRepository::log()` — never rewriting `channels` or `activity` back into `clients.notes`.
+- **Fail-Closed Legacy Read Fallback:** `SendStoryEmail`, `FanoutStory`, and `ClientService::resolveEmailConfig()` read `ClientChannel(type='email')` exclusively when present (so an explicit `disabled` channel overrides stale `notes` JSON) and fall back to `clients.notes.channels.email` only when no `'email'` channel row exists; `ClientService::getClientMeta()` merges `ClientRepository::recentActivityFor()` ahead of any legacy `notes.activity`.
+- **Thin Livewire Components & Shared Services:**
+  - `MediaUploadService` consolidates WebP conversion, dimensions/checksum extraction, and `GenerateDerivatives` dispatch for both `AddNews` and `PhotoManager`; `MediaDeskService` owns photo review, ZIP export, and AI tag suggestions.
+  - `StoryService`, `DocxImportService`, and `AiService` absorb `AddNews` draft/publish/duplicate-override, DOCX mapping, and tag/event helpers (`AddNews::$version` declared explicitly).
+  - `QuotaService`, `PortalAccountService`, `SettingRepository`, `ClientRepository`, and `ClientService` absorb client quota overrides, delivery manager toggles, shared SFTP latency testing, webhook/push settings, and license CSV exports from `ClientsManager` and `DeliverySettings`.
+  - `PackageService` wires `PackageRepository` for `PackagesManager`, and `RoleManagementService` wires `RoleRepository` + `AuditLogRepository` for `RolesManager`.
+
+### Consequences
+
+- Email alert channels participate in the relational `client_channels` model with consistent status enforcement and zero double-dispatches in `FanoutStory`.
+- Client activity streams live in append-only `audit_logs` with correlation IDs and actor tracking rather than mutable JSON blobs.
+- All six primary Livewire admin components operate as thin validation/RBAC/UI layers delegating persistence and business logic to tested domain services and repositories.

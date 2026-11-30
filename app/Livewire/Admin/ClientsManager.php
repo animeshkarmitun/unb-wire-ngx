@@ -3,10 +3,9 @@
 namespace App\Livewire\Admin;
 
 use App\Models\Client;
-use App\Models\ClientEntitlementOverride;
-use App\Models\ClientUser;
-use App\Models\Package;
-use App\Models\Role;
+use App\Repositories\ClientRepository;
+use App\Repositories\PackageRepository;
+use App\Services\Billing\QuotaService;
 use App\Services\ClientService;
 use App\Services\PortalAccountService;
 use App\Services\RbacService;
@@ -112,7 +111,7 @@ class ClientsManager extends Component
 
     public array $wChannels = ['email'];
 
-    // Portal user invite modal
+    // Portal User Invite Modal
     public bool $showPortalInviteModal = false;
 
     public string $portalInviteName = '';
@@ -121,7 +120,7 @@ class ClientsManager extends Component
 
     public string $portalInviteRoleId = '';
 
-    // ─── Pagination Reset Hooks ─────────────────────────────────────
+    // ─── Filter Lifecycle ───────────────────────────────────────────
 
     public function updatedSearch(): void
     {
@@ -241,7 +240,7 @@ class ClientsManager extends Component
 
     private function initDrawerFields(int $id): void
     {
-        $client = Client::with(['clientChannels', 'clientPackages.package', 'clientUsers.clientRole'])->find($id);
+        $client = app(ClientRepository::class)->findWithAdminRelations($id);
         if (! $client) {
             return;
         }
@@ -250,15 +249,13 @@ class ClientsManager extends Component
         $meta = $service->getClientMeta($client);
         $this->clientNoteText = $meta['note_text'] ?? '';
 
-        // FTP channel fields
-        $ftpChan = $client->clientChannels->firstWhere('type', 'ftp');
-        $ftpConfig = $ftpChan?->config ?? [];
+        $ftpConfig = $client->clientChannels->firstWhere('type', 'ftp')?->config ?? [];
         $this->ftpHost = $ftpConfig['host'] ?? '';
         $this->ftpUser = $ftpConfig['username'] ?? ($ftpConfig['user'] ?? '');
         $this->ftpPort = (string) ($ftpConfig['port'] ?? '21');
         $this->ftpPass = $ftpConfig['password'] ?? ($ftpConfig['pass'] ?? '');
 
-        // API channel fields — raw API key is shown once on issuance/rotation, never loaded from DB
+        // Raw API key is shown once on issuance/rotation, never loaded from DB
         $apiChan = $client->clientChannels->firstWhere('type', 'api') ?? $client->clientChannels->firstWhere('type', 'webhook');
         $apiConfig = $apiChan?->config ?? [];
         $this->apiKey = '';
@@ -266,7 +263,6 @@ class ClientsManager extends Component
         $this->showApiKey = false;
         $this->confirmRegen = false;
 
-        // Package tab fields (base package only — add-ons are separate rows now)
         $baseSubscription = $client->clientPackages->first(function ($subscription) {
             $filter = (array) ($subscription->package?->entitlement_filter ?? []);
 
@@ -276,7 +272,6 @@ class ClientsManager extends Component
         $this->drawerAddons = $meta['addons'] ?? [];
         $this->drawerEffective = 'Immediately (prorated)';
 
-        // COS-79: load existing per-client quota overrides (blank = inherit)
         $override = $client->entitlementOverride;
         $this->overrideStoriesQuota = ($override && $override->override_stories_quota)
             ? ($override->stories_quota === null ? '' : (string) $override->stories_quota)
@@ -286,10 +281,6 @@ class ClientsManager extends Component
             : '';
     }
 
-    /**
-     * COS-79: save/clear per-client quota overrides (System Admin only).
-     * Blank input = inherit package defaults (override flag cleared).
-     */
     public function saveQuotaOverrides(RbacService $rbac): void
     {
         if (! auth()->user()?->isSuperAdmin()) {
@@ -306,18 +297,18 @@ class ClientsManager extends Component
             'overrideMediaQuota' => 'nullable|integer|min:0|max:100000000',
         ]);
 
-        ClientEntitlementOverride::updateOrCreate(
-            ['client_id' => $this->selectedId],
-            [
-                'override_stories_quota' => $this->overrideStoriesQuota !== '',
-                'stories_quota' => $this->overrideStoriesQuota !== '' ? (int) $this->overrideStoriesQuota : null,
-                'override_media_quota' => $this->overrideMediaQuota !== '',
-                'media_quota' => $this->overrideMediaQuota !== '' ? (int) $this->overrideMediaQuota : null,
-                'updated_by' => auth()->id(),
-            ]
+        $client = app(ClientRepository::class)->findWithRelations($this->selectedId);
+        if (! $client) {
+            return;
+        }
+
+        $usage = app(QuotaService::class)->saveClientOverrides(
+            $client,
+            $this->overrideStoriesQuota !== '' ? (int) $this->overrideStoriesQuota : null,
+            $this->overrideMediaQuota !== '' ? (int) $this->overrideMediaQuota : null,
+            auth()->id()
         );
 
-        $usage = app(QuotaService::class)->getUsage(Client::find($this->selectedId));
         $this->dispatch('toast', message: 'Quota overrides saved — effective: '
             .($usage['stories_quota'] === null ? 'unlimited stories' : number_format($usage['stories_quota']).' stories')
             .' / '
@@ -335,7 +326,7 @@ class ClientsManager extends Component
             return;
         }
 
-        ClientEntitlementOverride::where('client_id', $this->selectedId)->delete();
+        app(QuotaService::class)->clearClientOverrides($this->selectedId);
         $this->overrideStoriesQuota = '';
         $this->overrideMediaQuota = '';
         $this->dispatch('toast', message: 'Quota overrides cleared — inheriting package defaults');
@@ -346,11 +337,7 @@ class ClientsManager extends Component
     public function saveNote(): void
     {
         app(RbacService::class)->assertCan(auth()->user(), 'clients', 'edit');
-        if (! $this->selectedId) {
-            return;
-        }
-
-        $client = Client::find($this->selectedId);
+        $client = $this->selectedClient(['clientChannels']);
         if (! $client) {
             return;
         }
@@ -362,38 +349,23 @@ class ClientsManager extends Component
     public function toggleChannel(string $type, RbacService $rbac): void
     {
         $rbac->assertCan(auth()->user(), 'clients', 'edit');
-        if (! $this->selectedId) {
-            return;
-        }
-
-        $client = Client::with('clientChannels')->find($this->selectedId);
+        $client = $this->selectedClient(['clientChannels']);
         if (! $client) {
             return;
         }
 
         $service = app(ClientService::class);
-        $meta = $service->getClientMeta($client);
-        $emOnBefore = $meta['channels']['email']['on'] ?? true;
-        $hadFtp = $client->clientChannels->firstWhere('type', 'ftp') !== null;
-        $hadApi = $client->clientChannels->firstWhere('type', 'api') !== null;
-
         $service->toggleChannel($client, $type);
+        $client = app(ClientRepository::class)->findWithRelations($client->id, ['clientChannels']);
 
-        // Re-fetch for toast message
-        $client->refresh();
         if ($type === 'email') {
-            $newMeta = $service->getClientMeta($client);
-            $emOn = $newMeta['channels']['email']['on'] ?? true;
+            $emOn = $service->resolveEmailConfig($client)['on'];
             $this->dispatch('toast', message: "<b>{$client->name}</b> — Email channel ".($emOn ? 'enabled' : 'disabled'));
         } else {
             $chanName = strtoupper($type);
             $channel = $client->clientChannels->firstWhere('type', $type);
-            if ($channel) {
-                $isNowOn = $channel->status === 'active';
-                $this->dispatch('toast', message: "<b>{$client->name}</b> — {$chanName} ".($isNowOn ? 'enabled' : 'disabled'));
-            } else {
-                $this->dispatch('toast', message: "<b>{$client->name}</b> — {$chanName} enabled");
-            }
+            $isNowOn = ! $channel || $channel->status === 'active';
+            $this->dispatch('toast', message: "<b>{$client->name}</b> — {$chanName} ".($isNowOn ? 'enabled' : 'disabled'));
         }
 
         $this->initDrawerFields($client->id);
@@ -402,7 +374,8 @@ class ClientsManager extends Component
     public function addEmailRecipient(RbacService $rbac): void
     {
         $rbac->assertCan(auth()->user(), 'clients', 'edit');
-        if (! $this->selectedId) {
+        $client = $this->selectedClient(['clientChannels']);
+        if (! $client) {
             return;
         }
 
@@ -410,11 +383,6 @@ class ClientsManager extends Component
         if (! filter_var($email, FILTER_VALIDATE_EMAIL)) {
             $this->dispatch('toast', message: 'Valid email required');
 
-            return;
-        }
-
-        $client = Client::find($this->selectedId);
-        if (! $client) {
             return;
         }
 
@@ -427,11 +395,7 @@ class ClientsManager extends Component
     public function removeEmailRecipient(string $email, RbacService $rbac): void
     {
         $rbac->assertCan(auth()->user(), 'clients', 'edit');
-        if (! $this->selectedId) {
-            return;
-        }
-
-        $client = Client::find($this->selectedId);
+        $client = $this->selectedClient(['clientChannels']);
         if (! $client) {
             return;
         }
@@ -443,11 +407,7 @@ class ClientsManager extends Component
     public function testFtpConnection(RbacService $rbac): void
     {
         $rbac->assertCan(auth()->user(), 'clients', 'edit');
-        if (! $this->selectedId) {
-            return;
-        }
-
-        $client = Client::with('clientChannels')->find($this->selectedId);
+        $client = $this->selectedClient(['clientChannels']);
         if (! $client) {
             return;
         }
@@ -459,11 +419,7 @@ class ClientsManager extends Component
     public function saveFtpCredentials(RbacService $rbac): void
     {
         $rbac->assertCan(auth()->user(), 'clients', 'edit');
-        if (! $this->selectedId) {
-            return;
-        }
-
-        $client = Client::with('clientChannels')->find($this->selectedId);
+        $client = $this->selectedClient(['clientChannels']);
         if (! $client) {
             return;
         }
@@ -496,14 +452,12 @@ class ClientsManager extends Component
             return;
         }
 
-        $client = Client::with('clientChannels')->find($this->selectedId);
+        $client = $this->selectedClient(['clientChannels']);
         if (! $client) {
             return;
         }
 
-        $newKey = app(ClientService::class)->regenerateApiKey($client);
-
-        $this->apiKey = $newKey;
+        $this->apiKey = app(ClientService::class)->regenerateApiKey($client);
         $this->confirmRegen = false;
 
         $this->dispatch('toast', message: "New API key issued for <b>{$client->name}</b>");
@@ -512,11 +466,7 @@ class ClientsManager extends Component
     public function saveWebhookUrl(RbacService $rbac): void
     {
         $rbac->assertCan(auth()->user(), 'clients', 'edit');
-        if (! $this->selectedId) {
-            return;
-        }
-
-        $client = Client::with('clientChannels')->find($this->selectedId);
+        $client = $this->selectedClient(['clientChannels']);
         if (! $client) {
             return;
         }
@@ -534,11 +484,7 @@ class ClientsManager extends Component
     public function applyPackageChange(RbacService $rbac): void
     {
         $rbac->assertCan(auth()->user(), 'clients', 'edit');
-        if (! $this->selectedId) {
-            return;
-        }
-
-        $client = Client::with('clientPackages.package')->find($this->selectedId);
+        $client = $this->selectedClient(['clientPackages.package']);
         if (! $client) {
             return;
         }
@@ -564,11 +510,7 @@ class ClientsManager extends Component
     public function confirmPause(RbacService $rbac): void
     {
         $rbac->assertCan(auth()->user(), 'clients', 'edit');
-        if (! $this->pauseClientId) {
-            return;
-        }
-
-        $client = Client::find($this->pauseClientId);
+        $client = $this->pauseClientId ? app(ClientRepository::class)->findWithRelations($this->pauseClientId) : null;
         if (! $client) {
             return;
         }
@@ -582,7 +524,7 @@ class ClientsManager extends Component
     public function resumeClient(int $id, RbacService $rbac): void
     {
         $rbac->assertCan(auth()->user(), 'clients', 'edit');
-        $client = Client::find($id);
+        $client = app(ClientRepository::class)->findWithRelations($id);
         if (! $client) {
             return;
         }
@@ -605,7 +547,7 @@ class ClientsManager extends Component
             return;
         }
 
-        $client = Client::with('clientChannels')->find($this->deactClientId);
+        $client = app(ClientRepository::class)->findWithRelations($this->deactClientId, ['clientChannels']);
         if (! $client) {
             return;
         }
@@ -619,7 +561,7 @@ class ClientsManager extends Component
     public function reactivateClient(int $id, RbacService $rbac): void
     {
         $rbac->assertCan(auth()->user(), 'clients', 'edit');
-        $client = Client::with('clientChannels')->find($id);
+        $client = app(ClientRepository::class)->findWithRelations($id, ['clientChannels']);
         if (! $client) {
             return;
         }
@@ -692,9 +634,9 @@ class ClientsManager extends Component
     public function exportCsv(bool $selectedOnly = false): StreamedResponse
     {
         $service = app(ClientService::class);
-        $clients = $service->getFilteredClientsQuery(
+        $clients = $service->listClientsForAdmin(
             $this->search, $this->statusFilter, $this->tierFilter, $this->sort
-        )->get();
+        );
 
         if ($selectedOnly) {
             $clients = $clients->whereIn('id', $this->selectedIds);
@@ -719,7 +661,7 @@ class ClientsManager extends Component
 
     public function getClientRolesProperty(): array
     {
-        return Role::where('type', 'client')->pluck('name', 'id')->toArray();
+        return app(PortalAccountService::class)->clientRoleOptions();
     }
 
     public function openPortalInviteModal(): void
@@ -743,7 +685,8 @@ class ClientsManager extends Component
     {
         app(RbacService::class)->assertCan(auth()->user(), 'clients', 'edit');
 
-        if (! $this->selectedId) {
+        $client = $this->selectedClient();
+        if (! $client) {
             return;
         }
 
@@ -752,11 +695,6 @@ class ClientsManager extends Component
             'portalInviteEmail' => 'required|email|unique:client_users,email',
         ]);
 
-        $client = Client::find($this->selectedId);
-        if (! $client) {
-            return;
-        }
-
         $svc->invite($client, [
             'name' => $this->portalInviteName,
             'email' => $this->portalInviteEmail,
@@ -764,16 +702,16 @@ class ClientsManager extends Component
         ]);
 
         $this->closePortalInviteModal();
-        $this->initDrawerFields($this->selectedId);
+        $this->initDrawerFields($client->id);
         $this->dispatch('toast', message: 'Portal invite sent to <b>'.e($this->portalInviteEmail).'</b>');
     }
 
-    public function deactivatePortalUser(int $userId): void
+    public function deactivatePortalUser(int $userId, PortalAccountService $svc): void
     {
         app(RbacService::class)->assertCan(auth()->user(), 'clients', 'edit');
 
-        $user = ClientUser::findOrFail($userId);
-        app(PortalAccountService::class)->deactivate($user);
+        $user = $svc->findUserOrFail($userId);
+        $svc->deactivate($user);
 
         if ($this->selectedId) {
             $this->initDrawerFields($this->selectedId);
@@ -781,12 +719,12 @@ class ClientsManager extends Component
         $this->dispatch('toast', message: '<b>'.e($user->name).'</b> deactivated');
     }
 
-    public function reactivatePortalUser(int $userId): void
+    public function reactivatePortalUser(int $userId, PortalAccountService $svc): void
     {
         app(RbacService::class)->assertCan(auth()->user(), 'clients', 'edit');
 
-        $user = ClientUser::findOrFail($userId);
-        app(PortalAccountService::class)->reactivate($user);
+        $user = $svc->findUserOrFail($userId);
+        $svc->reactivate($user);
 
         if ($this->selectedId) {
             $this->initDrawerFields($this->selectedId);
@@ -794,22 +732,22 @@ class ClientsManager extends Component
         $this->dispatch('toast', message: '<b>'.e($user->name).'</b> reactivated');
     }
 
-    public function resendPortalInvite(int $userId): void
+    public function resendPortalInvite(int $userId, PortalAccountService $svc): void
     {
         app(RbacService::class)->assertCan(auth()->user(), 'clients', 'edit');
 
-        $user = ClientUser::findOrFail($userId);
-        app(PortalAccountService::class)->resendInvite($user);
+        $user = $svc->findUserOrFail($userId);
+        $svc->resendInvite($user);
 
         $this->dispatch('toast', message: 'Invite resent to <b>'.e($user->name).'</b>');
     }
 
-    public function updatePortalUserRole(int $userId, string $roleId): void
+    public function updatePortalUserRole(int $userId, string $roleId, PortalAccountService $svc): void
     {
         app(RbacService::class)->assertCan(auth()->user(), 'clients', 'edit');
 
-        $user = ClientUser::findOrFail($userId);
-        app(PortalAccountService::class)->updateRole($user, (int) $roleId);
+        $user = $svc->findUserOrFail($userId);
+        $svc->updateRole($user, (int) $roleId);
 
         if ($this->selectedId) {
             $this->initDrawerFields($this->selectedId);
@@ -817,12 +755,11 @@ class ClientsManager extends Component
         $this->dispatch('toast', message: '<b>'.e($user->name).'</b> role updated');
     }
 
-    public function toggleDeliveryManager(int $userId): void
+    public function toggleDeliveryManager(int $userId, PortalAccountService $svc): void
     {
         app(RbacService::class)->assertCan(auth()->user(), 'clients', 'edit');
 
-        $user = ClientUser::findOrFail($userId);
-        $user->update(['can_manage_delivery' => ! $user->can_manage_delivery]);
+        $user = $svc->toggleDeliveryManager($svc->findUserOrFail($userId));
 
         if ($this->selectedId) {
             $this->initDrawerFields($this->selectedId);
@@ -836,28 +773,20 @@ class ClientsManager extends Component
     public function render(): View
     {
         $service = app(ClientService::class);
-
         $this->stats = $service->computeStats();
 
-        $clients = $service->getFilteredClientsQuery(
+        $clients = $service->listClientsForAdmin(
             $this->search, $this->statusFilter, $this->tierFilter, $this->sort
-        )->get();
-
-        // Sort by usage in memory if requested
-        if ($this->sort === 'usage') {
-            $clients = $clients->sortByDesc(function ($c) use ($service) {
-                $meta = $service->getClientMeta($c);
-                $dl = $meta['usage']['dl'] ?? 0;
-                $quota = $meta['usage']['quota'] ?? 1;
-
-                return $dl / max(1, $quota);
-            })->values();
-        }
-
-        $packages = Package::where('status', 'active')->get();
-        $selected = $this->selectedId ? Client::with(['clientChannels', 'clientPackages.package', 'clientUsers.clientRole'])->find($this->selectedId) : null;
+        );
+        $packages = app(PackageRepository::class)->activePackages();
+        $selected = $this->selectedId ? app(ClientRepository::class)->findWithAdminRelations($this->selectedId) : null;
         $selectedMeta = $selected ? $service->getClientMeta($selected) : [];
 
         return view('livewire.admin.clients-manager', compact('clients', 'packages', 'selected', 'selectedMeta'));
+    }
+
+    private function selectedClient(array $relations = []): ?Client
+    {
+        return $this->selectedId ? app(ClientRepository::class)->findWithRelations($this->selectedId, $relations) : null;
     }
 }

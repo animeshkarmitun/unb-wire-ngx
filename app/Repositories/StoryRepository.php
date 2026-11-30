@@ -93,6 +93,22 @@ class StoryRepository
         return Story::find($id);
     }
 
+    public function lastCategoryIdForOwner(int $ownerId): ?int
+    {
+        $val = Story::where('owner_id', $ownerId)->latest('id')->value('category_id');
+
+        return $val ? (int) $val : null;
+    }
+
+    public function internalNotes(int $storyId): Collection
+    {
+        return StoryNote::with('user.role')
+            ->where('story_id', $storyId)
+            ->where('is_internal', true)
+            ->orderBy('created_at')
+            ->get();
+    }
+
     public function findMany(array $ids): Collection
     {
         return Story::with(['category'])->whereIn('id', $ids)->get();

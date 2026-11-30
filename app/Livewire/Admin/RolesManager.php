@@ -2,16 +2,11 @@
 
 namespace App\Livewire\Admin;
 
-use App\Models\Device;
 use App\Models\Role;
-use App\Models\User;
-use App\Repositories\AuditLogRepository;
 use App\Repositories\RoleRepository;
 use App\Services\RbacService;
+use App\Services\RoleManagementService;
 use Illuminate\Contracts\View\View;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Str;
 use Livewire\Component;
 
 class RolesManager extends Component
@@ -33,7 +28,7 @@ class RolesManager extends Component
 
     public array $editPerms = [];
 
-    // New Role Modal State
+    // New Role Modal
     public bool $showNewModal = false;
 
     public string $newName = '';
@@ -44,7 +39,7 @@ class RolesManager extends Component
 
     public string $newCopyFrom = '';
 
-    // Delete Role Modal State
+    // Delete Role Modal
     public bool $showDeleteModal = false;
 
     public ?int $deleteRoleId = null;
@@ -55,7 +50,7 @@ class RolesManager extends Component
 
     public string $deleteRoleMemberNames = '';
 
-    // Invite Modal State
+    // Invite Member Modal
     public bool $showInviteModal = false;
 
     public string $invName = '';
@@ -83,7 +78,7 @@ class RolesManager extends Component
 
     public function mount(): void
     {
-        $firstRole = Role::first();
+        $firstRole = app(RoleRepository::class)->first();
         if ($firstRole) {
             $this->invRole = (string) $firstRole->id;
             $this->newCopyFrom = (string) $firstRole->id;
@@ -140,7 +135,7 @@ class RolesManager extends Component
 
     public function openDrawer(int $roleId): void
     {
-        $role = Role::with(['permissions', 'users'])->findOrFail($roleId);
+        $role = app(RoleRepository::class)->findWithPermissionsAndUsersOrFail($roleId);
 
         $this->editingRoleId = $roleId;
         $this->editName = $role->name;
@@ -201,133 +196,44 @@ class RolesManager extends Component
             return;
         }
 
-        foreach ($this->modules as $m) {
-            $mid = $m['id'];
-            foreach ($m['actions'] as $a) {
-                if ($preset === 'clear') {
-                    $this->editPerms[$mid][$a] = false;
-                } elseif ($preset === 'full') {
-                    $this->editPerms[$mid][$a] = true;
-                } elseif ($preset === 'view') {
-                    $this->editPerms[$mid][$a] = ($a === 'view');
-                } elseif ($preset === 'uploader') {
-                    if (in_array($mid, ['stories', 'stories_bn'], true)) {
-                        $this->editPerms[$mid][$a] = in_array($a, ['view', 'create', 'edit'], true);
-                    } elseif ($mid === 'history') {
-                        $this->editPerms[$mid][$a] = ($a === 'view');
-                    } elseif ($mid === 'media') {
-                        $this->editPerms[$mid][$a] = in_array($a, ['view', 'create', 'edit'], true);
-                    } elseif (in_array($mid, ['clients', 'packages', 'distribution'], true)) {
-                        $this->editPerms[$mid][$a] = ($a === 'view');
-                    } else {
-                        $this->editPerms[$mid][$a] = false;
-                    }
-                } elseif ($preset === 'editor') {
-                    if (in_array($mid, ['stories', 'stories_bn'], true)) {
-                        $this->editPerms[$mid][$a] = in_array($a, ['view', 'create', 'edit', 'publish'], true);
-                    } elseif ($mid === 'history') {
-                        $this->editPerms[$mid][$a] = ($a === 'view');
-                    } elseif ($mid === 'media') {
-                        $this->editPerms[$mid][$a] = in_array($a, ['view', 'create', 'edit'], true);
-                    } elseif (in_array($mid, ['clients', 'packages', 'distribution'], true)) {
-                        $this->editPerms[$mid][$a] = ($a === 'view');
-                    } else {
-                        $this->editPerms[$mid][$a] = false;
-                    }
-                }
-            }
-        }
+        $this->editPerms = app(RoleManagementService::class)->presetPermissions($preset, $this->modules);
     }
 
     public function saveRole(RbacService $rbac): void
     {
         $rbac->assertCan(auth()->user(), 'settings', 'edit');
 
-        $role = Role::findOrFail($this->editingRoleId);
-        if ($role->is_locked && ! auth()->user()->isSuperAdmin()) {
-            abort(403, 'System role cannot be modified');
-        }
-
         $this->validate([
-            'editName' => 'required|string|max:80|unique:roles,name,'.$role->id,
+            'editName' => 'required|string|max:80|unique:roles,name,'.$this->editingRoleId,
             'editDesc' => 'nullable|string|max:255',
         ]);
 
-        DB::transaction(function () use ($role) {
-            $role->update([
-                'name' => trim($this->editName),
-                'description' => trim($this->editDesc),
-            ]);
-
-            foreach ($this->modules as $m) {
-                $mid = $m['id'];
-                $data = [
-                    'can_view' => ! empty($this->editPerms[$mid]['view']),
-                    'can_create' => ! empty($this->editPerms[$mid]['create']),
-                    'can_edit' => ! empty($this->editPerms[$mid]['edit']),
-                    'can_publish' => ! empty($this->editPerms[$mid]['publish']),
-                    'can_delete' => ! empty($this->editPerms[$mid]['delete']),
-                ];
-
-                $role->permissions()->updateOrCreate(['module' => $mid], $data);
-            }
-
-            $this->audit('role.updated', 'role', $role->id, (auth()->user()->name ?? 'Admin').' updated role '.$role->name);
-        });
+        app(RoleManagementService::class)->saveRole(
+            $this->editingRoleId,
+            $this->editName,
+            $this->editDesc,
+            $this->modules,
+            $this->editPerms,
+            auth()->user(),
+        );
 
         $this->editingRoleId = null;
         $this->dispatch('toast', message: 'Role saved');
     }
 
-    // ================= DUPLICATE ROLE =================
+    // ================= DUPLICATE & DELETE ROLE =================
 
     public function duplicateRole(int $roleId, RbacService $rbac): void
     {
         $rbac->assertCan(auth()->user(), 'settings', 'create');
 
-        $src = Role::with('permissions')->findOrFail($roleId);
-
-        $baseName = $src->name.' (copy)';
-        $newName = $baseName;
-        $counter = 2;
-        while (Role::where('name', $newName)->exists()) {
-            $newName = $src->name.' (copy '.$counter.')';
-            $counter++;
-        }
-
-        $newRole = DB::transaction(function () use ($src, $newName) {
-            $role = Role::create([
-                'name' => $newName,
-                'type' => $src->type === 'client' ? 'client' : 'custom',
-                'description' => $src->description,
-                'is_locked' => false,
-            ]);
-
-            foreach ($this->modules as $m) {
-                $p = $src->permissions->firstWhere('module', $m['id']);
-                $role->permissions()->create([
-                    'module' => $m['id'],
-                    'can_view' => $p?->can_view ?? false,
-                    'can_create' => $p?->can_create ?? false,
-                    'can_edit' => $p?->can_edit ?? false,
-                    'can_publish' => $p?->can_publish ?? false,
-                    'can_delete' => $p?->can_delete ?? false,
-                ]);
-            }
-
-            $this->audit('role.created', 'role', $role->id, 'Role '.$role->name.' created — copied from '.$src->name);
-
-            return $role;
-        });
-
+        $newRole = app(RoleManagementService::class)->duplicateRole($roleId, $this->modules, auth()->user());
         $this->dispatch('toast', message: 'Duplicated as '.$newRole->name);
     }
 
-    // ================= DELETE ROLE =================
-
     public function openDelete(int $roleId): void
     {
-        $role = Role::with('users')->findOrFail($roleId);
+        $role = app(RoleRepository::class)->findWithUsersOrFail($roleId);
         if ($role->is_locked && ! auth()->user()->isSuperAdmin()) {
             $this->dispatch('toast', message: 'System role cannot be deleted');
 
@@ -351,24 +257,12 @@ class RolesManager extends Component
     {
         $rbac->assertCan(auth()->user(), 'settings', 'delete');
 
-        $role = Role::withCount('users')->findOrFail($this->deleteRoleId);
-        if ($role->is_locked && ! auth()->user()->isSuperAdmin()) {
-            abort(403, 'System role cannot be deleted');
-        }
-
-        if ($role->users_count > 0) {
+        $res = app(RoleManagementService::class)->deleteRole($this->deleteRoleId, auth()->user());
+        if (! $res['deleted']) {
             $this->dispatch('toast', message: 'Reassign members before deleting');
 
             return;
         }
-
-        DB::transaction(function () use ($role) {
-            $roleName = $role->name;
-            $role->permissions()->delete();
-            $role->delete();
-
-            $this->audit('role.deleted', 'role', null, 'Role '.$roleName.' deleted');
-        });
 
         $this->showDeleteModal = false;
         $this->deleteRoleId = null;
@@ -382,7 +276,7 @@ class RolesManager extends Component
         $this->newName = '';
         $this->newDesc = '';
         $this->newGrad = 'g1';
-        $first = Role::first();
+        $first = app(RoleRepository::class)->first();
         $this->newCopyFrom = $first?->id ? (string) $first->id : '';
         $this->showNewModal = true;
     }
@@ -408,37 +302,16 @@ class RolesManager extends Component
             'newDesc' => 'nullable|string|max:255',
         ]);
 
-        $src = $this->newCopyFrom ? Role::with('permissions')->find($this->newCopyFrom) : null;
-
-        $role = DB::transaction(function () use ($src) {
-            $r = Role::create([
-                'name' => trim($this->newName),
-                'type' => 'custom',
-                'description' => trim($this->newDesc) ?: 'Custom role',
-                'is_locked' => false,
-            ]);
-
-            foreach ($this->modules as $m) {
-                $p = $src?->permissions->firstWhere('module', $m['id']);
-                $r->permissions()->create([
-                    'module' => $m['id'],
-                    'can_view' => $p?->can_view ?? false,
-                    'can_create' => $p?->can_create ?? false,
-                    'can_edit' => $p?->can_edit ?? false,
-                    'can_publish' => $p?->can_publish ?? false,
-                    'can_delete' => $p?->can_delete ?? false,
-                ]);
-            }
-
-            $this->audit('role.created', 'role', $r->id, 'Role '.$r->name.' created'.($src ? ' — copied from '.$src->name : ''));
-
-            return $r;
-        });
+        $role = app(RoleManagementService::class)->createRole(
+            $this->newName,
+            $this->newDesc,
+            $this->newCopyFrom ? (int) $this->newCopyFrom : null,
+            $this->modules,
+            auth()->user(),
+        );
 
         $this->showNewModal = false;
         $this->dispatch('toast', message: 'Role '.$role->name.' created');
-
-        // Immediately open drawer to fine-tune (1:1 with prototype)
         $this->openDrawer($role->id);
     }
 
@@ -448,49 +321,20 @@ class RolesManager extends Component
     {
         $rbac->assertCan(auth()->user(), 'settings', 'edit');
 
-        if ($userId === auth()->id()) {
-            $this->dispatch('toast', message: 'You cannot change your own role');
-
-            return;
-        }
-
-        $target = User::findOrFail($userId);
-
-        if ($target->isSuperAdmin() && ! auth()->user()->isSuperAdmin()) {
-            abort(403, 'Cannot modify superadmin role');
-        }
-
-        $newRole = Role::findOrFail($roleId);
-
-        $target->update(['role_id' => $newRole->id]);
-
-        $this->audit('user.role_changed', 'user', $target->id, $target->name.' moved to role '.$newRole->name);
-
-        $this->dispatch('toast', message: $target->name.' is now '.$newRole->name);
+        $res = app(RoleManagementService::class)->updateUserRole($userId, $roleId, auth()->user());
+        $this->dispatch('toast', message: $res['message']);
     }
 
     public function deactivateUser(int $userId, RbacService $rbac): void
     {
         $rbac->assertCan(auth()->user(), 'settings', 'edit');
 
-        if ($userId === auth()->id()) {
+        $target = app(RoleManagementService::class)->deactivateUser($userId, auth()->user());
+        if (! $target) {
             $this->dispatch('toast', message: 'You cannot deactivate your own account');
 
             return;
         }
-
-        $target = User::findOrFail($userId);
-
-        if ($target->isSuperAdmin() && ! auth()->user()->isSuperAdmin()) {
-            abort(403, 'Cannot deactivate superadmin');
-        }
-
-        $target->update(['status' => 'deactivated']);
-
-        DB::table('sessions')->where('user_id', $target->id)->delete();
-        Device::where('user_id', $target->id)->whereNull('revoked_at')->update(['revoked_at' => now()]);
-
-        $this->audit('user.deactivated', 'user', $target->id, $target->name.' deactivated — access revoked');
 
         $this->dispatch('toast', message: $target->name.' deactivated');
     }
@@ -499,57 +343,21 @@ class RolesManager extends Component
     {
         $rbac->assertCan(auth()->user(), 'settings', 'edit');
 
-        $target = User::findOrFail($userId);
-        $target->update([
-            'status' => 'active',
-            'last_seen_at' => now(),
-        ]);
-
-        $this->audit('user.activated', 'user', $target->id, $target->name.' reactivated');
-
+        $target = app(RoleManagementService::class)->activateUser($userId, auth()->user());
         $this->dispatch('toast', message: $target->name.' reactivated');
     }
 
     public function toggleSuperadmin(int $userId): void
     {
-        if (! auth()->user()->isSuperAdmin()) {
-            abort(403, 'Only superadmin can manage superadmin status');
-        }
-
-        $target = User::findOrFail($userId);
-
-        if ($target->id === auth()->id()) {
-            $this->dispatch('toast', message: 'Cannot change your own superadmin status');
-
-            return;
-        }
-
-        if ($target->isSuperAdmin()) {
-            $otherSuperadmins = User::where('is_superadmin', true)->where('id', '!=', $target->id)->count();
-            if ($otherSuperadmins === 0) {
-                $this->dispatch('toast', message: 'Cannot revoke — last superadmin');
-
-                return;
-            }
-        }
-
-        $target->update(['is_superadmin' => ! $target->is_superadmin]);
-
-        $this->audit(
-            $target->is_superadmin ? 'user.superadmin.granted' : 'user.superadmin.revoked',
-            'user',
-            $target->id,
-            $target->name.' '.($target->is_superadmin ? 'granted' : 'revoked').' superadmin access'
-        );
-
-        $this->dispatch('toast', message: $target->name.' superadmin '.($target->is_superadmin ? 'granted' : 'revoked'));
+        $res = app(RoleManagementService::class)->toggleSuperadmin($userId, auth()->user());
+        $this->dispatch('toast', message: $res['message']);
     }
 
     public function resendInvite(int $userId, RbacService $rbac): void
     {
         $rbac->assertCan(auth()->user(), 'settings', 'edit');
 
-        $target = User::findOrFail($userId);
+        $target = app(RoleRepository::class)->findUserOrFail($userId);
         $this->dispatch('toast', message: 'Invite re-sent to '.$target->email);
     }
 
@@ -558,7 +366,7 @@ class RolesManager extends Component
         $this->invName = '';
         $this->invEmail = '';
         $this->invDesk = 'English desk';
-        $first = Role::first();
+        $first = app(RoleRepository::class)->first();
         $this->invRole = $first?->id ? (string) $first->id : '';
         $this->showInviteModal = true;
     }
@@ -579,57 +387,35 @@ class RolesManager extends Component
             'invRole' => 'required|exists:roles,id',
         ]);
 
-        $role = Role::findOrFail((int) $this->invRole);
-
-        $user = User::create([
-            'public_id' => (string) Str::ulid(),
-            'name' => trim($this->invName),
-            'email' => trim($this->invEmail),
+        $user = app(RoleManagementService::class)->inviteMember([
+            'name' => $this->invName,
+            'email' => $this->invEmail,
             'desk' => $this->invDesk,
-            'role_id' => $role->id,
-            'password' => Hash::make(Str::random(16)),
-            'status' => 'invited',
-            'timezone' => 'Asia/Dhaka',
-        ]);
-
-        $this->audit('user.invited', 'user', $user->id, $user->name.' invited as '.$role->name);
+            'role_id' => $this->invRole,
+        ], auth()->user());
 
         $this->showInviteModal = false;
         $this->dispatch('toast', message: 'Invite sent to '.$user->email);
     }
 
-    // ================= RENDER =================
-
     public function render(): View
     {
         $roleRepo = app(RoleRepository::class);
         $roles = $roleRepo->allWithUserCounts();
-        $people = User::with('role')->orderBy('name')->get();
+        $people = $roleRepo->getAllStaff();
         $audits = (auth()->check() && app(RbacService::class)->can(auth()->user(), 'audit', 'view'))
-            ? DB::table('audit_logs')->orderByDesc('created_at')->orderByDesc('id')->limit(15)->get()
+            ? $roleRepo->getRecentAudits(15)
             : collect();
-
-        $editingRole = $this->editingRoleId ? $roleRepo->findWithUsers($this->editingRoleId) : null;
 
         return view('livewire.admin.roles-manager', [
             'roles' => $roles,
             'people' => $people,
             'audits' => $audits,
-            'editingRole' => $editingRole,
+            'editingRole' => $this->editingRoleId ? $roleRepo->findWithUsers($this->editingRoleId) : null,
             'totalRoles' => $roles->count(),
             'totalPeople' => $people->where('status', '!=', 'deactivated')->count(),
             'customRoles' => $roles->where('type', 'custom')->count(),
             'pendingInvites' => $people->where('status', 'invited')->count(),
         ]);
-    }
-
-    /**
-     * COS-68/69: audit role/user changes through the repository so IP,
-     * user-agent and correlation ID are captured like story actions, and
-     * keep the diff a plain readable message (no HTML/styling metadata).
-     */
-    private function audit(string $action, string $entityType, ?int $entityId, string $message): void
-    {
-        app(AuditLogRepository::class)->log($action, $entityType, $entityId, ['message' => $message]);
     }
 }
