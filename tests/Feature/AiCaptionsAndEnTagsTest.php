@@ -168,7 +168,7 @@ class AiCaptionsAndEnTagsTest extends TestCase
             'status' => 'pending', 'attempts' => 0, 'created_at' => now(),
         ]);
         (new ProcessIndexOutbox)->handle();
-        $this->assertTrue(true);
+        $this->assertDatabaseHas('index_outbox', ['document_id' => $story->public_id, 'attempts' => 1]);
     }
 
     public function test_outbox_payload_contains_search_tags(): void

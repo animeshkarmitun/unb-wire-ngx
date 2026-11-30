@@ -2,9 +2,10 @@
 
 namespace App\Livewire\Admin;
 
-use App\Models\Setting;
 use App\Repositories\AuditLogRepository;
+use App\Repositories\SettingRepository;
 use App\Services\RbacService;
+use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\DB;
 use Livewire\Component;
 
@@ -44,20 +45,17 @@ class AiSettings extends Component
 
     public function mount(): void
     {
-        $s = Setting::where('key', 'ai.desk')->first();
-        if ($s) {
-            $v = is_string($s->value) ? json_decode($s->value, true) : $s->value;
-            if (is_array($v)) {
-                $this->preeditEn = (bool) ($v['preeditEn'] ?? true);
-                $this->preeditBn = (bool) ($v['preeditBn'] ?? true);
-                $this->preeditPhotos = (bool) ($v['preeditPhotos'] ?? false);
-                $this->autoPublish = (bool) ($v['autoPublish'] ?? false);
-                $this->autoCats = is_array($v['autoCats'] ?? null) ? $v['autoCats'] : ['Weather', 'Sports results', 'Market close', 'Currency rates'];
-                $this->monthlyCap = max(50000, (int) ($v['monthlyCap'] ?? 500000));
-                $this->stylePrompt = (string) ($v['stylePrompt'] ?? self::DEFAULT_STYLE_PROMPT);
-                $this->killed = (bool) ($v['killed'] ?? false);
-                $this->model = (string) ($v['model'] ?? 'openai:gpt-4o');
-            }
+        $v = app(SettingRepository::class)->getAiDeskConfig();
+        if ($v !== []) {
+            $this->preeditEn = (bool) ($v['preeditEn'] ?? true);
+            $this->preeditBn = (bool) ($v['preeditBn'] ?? true);
+            $this->preeditPhotos = (bool) ($v['preeditPhotos'] ?? false);
+            $this->autoPublish = (bool) ($v['autoPublish'] ?? false);
+            $this->autoCats = is_array($v['autoCats'] ?? null) ? $v['autoCats'] : ['Weather', 'Sports results', 'Market close', 'Currency rates'];
+            $this->monthlyCap = max(50000, (int) ($v['monthlyCap'] ?? 500000));
+            $this->stylePrompt = (string) ($v['stylePrompt'] ?? self::DEFAULT_STYLE_PROMPT);
+            $this->killed = (bool) ($v['killed'] ?? false);
+            $this->model = (string) ($v['model'] ?? 'openai:gpt-4o');
         }
     }
 
@@ -101,24 +99,7 @@ class AiSettings extends Component
         }
 
         // Emergency kill switch acts immediately on the settings table
-        Setting::updateOrCreate(
-            ['key' => 'ai.desk'],
-            [
-                'value' => [
-                    'preeditEn' => $this->preeditEn,
-                    'preeditBn' => $this->preeditBn,
-                    'preeditPhotos' => $this->preeditPhotos,
-                    'autoPublish' => $this->autoPublish,
-                    'autoCats' => $this->autoCats,
-                    'monthlyCap' => $this->monthlyCap,
-                    'stylePrompt' => $this->stylePrompt,
-                    'killed' => $this->killed,
-                    'model' => $this->model,
-                ],
-                'updated_by' => auth()->id(),
-                'updated_at' => now(),
-            ]
-        );
+        app(SettingRepository::class)->set('ai.desk', $this->settingsPayload());
 
         // COS-68: route through the repository so ip/user-agent/correlation are captured.
         app(AuditLogRepository::class)->log(
@@ -153,29 +134,11 @@ class AiSettings extends Component
             'autoCats' => 'array',
         ]);
 
-        $oldSetting = Setting::where('key', 'ai.desk')->first();
-        $oldValue = $oldSetting ? (is_string($oldSetting->value) ? json_decode($oldSetting->value, true) : $oldSetting->value) : [];
+        $repo = app(SettingRepository::class);
+        $oldValue = $repo->getAiDeskConfig();
+        $newValue = $this->settingsPayload();
 
-        $newValue = [
-            'preeditEn' => $this->preeditEn,
-            'preeditBn' => $this->preeditBn,
-            'preeditPhotos' => $this->preeditPhotos,
-            'autoPublish' => $this->autoPublish,
-            'autoCats' => $this->autoCats,
-            'monthlyCap' => $this->monthlyCap,
-            'stylePrompt' => $this->stylePrompt,
-            'killed' => $this->killed,
-            'model' => $this->model,
-        ];
-
-        Setting::updateOrCreate(
-            ['key' => 'ai.desk'],
-            [
-                'value' => $newValue,
-                'updated_by' => auth()->id(),
-                'updated_at' => now(),
-            ]
-        );
+        $repo->set('ai.desk', $newValue);
 
         app(AuditLogRepository::class)->log(
             'ai.settings.updated',
@@ -187,7 +150,22 @@ class AiSettings extends Component
         $this->dispatch('toast', message: '✓ AI settings saved — applied across the newsroom');
     }
 
-    public function render()
+    private function settingsPayload(): array
+    {
+        return [
+            'preeditEn' => $this->preeditEn,
+            'preeditBn' => $this->preeditBn,
+            'preeditPhotos' => $this->preeditPhotos,
+            'autoPublish' => $this->autoPublish,
+            'autoCats' => $this->autoCats,
+            'monthlyCap' => $this->monthlyCap,
+            'stylePrompt' => $this->stylePrompt,
+            'killed' => $this->killed,
+            'model' => $this->model,
+        ];
+    }
+
+    public function render(): View
     {
         $monthStart = now()->startOfMonth()->toDateString();
         $rollups = DB::table('ai_token_usage_daily')

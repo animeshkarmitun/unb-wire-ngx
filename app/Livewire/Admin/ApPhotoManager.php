@@ -7,6 +7,7 @@ use App\Models\Story;
 use App\Repositories\MediaRepository;
 use App\Repositories\StoryRepository;
 use App\Services\RbacService;
+use Illuminate\Contracts\View\View;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 use Livewire\Component;
@@ -188,7 +189,7 @@ class ApPhotoManager extends Component
         $this->showSyncLog = ! $this->showSyncLog;
     }
 
-    public function render()
+    public function render(): View
     {
         $q = MediaAsset::where('source', 'ap');
 

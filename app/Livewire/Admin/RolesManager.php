@@ -6,7 +6,9 @@ use App\Models\Device;
 use App\Models\Role;
 use App\Models\User;
 use App\Repositories\AuditLogRepository;
+use App\Repositories\RoleRepository;
 use App\Services\RbacService;
+use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -598,15 +600,16 @@ class RolesManager extends Component
 
     // ================= RENDER =================
 
-    public function render()
+    public function render(): View
     {
-        $roles = Role::with(['permissions', 'users'])->withCount('users')->orderBy('id')->get();
+        $roleRepo = app(RoleRepository::class);
+        $roles = $roleRepo->allWithUserCounts();
         $people = User::with('role')->orderBy('name')->get();
         $audits = (auth()->check() && app(RbacService::class)->can(auth()->user(), 'audit', 'view'))
             ? DB::table('audit_logs')->orderByDesc('created_at')->orderByDesc('id')->limit(15)->get()
             : collect();
 
-        $editingRole = $this->editingRoleId ? Role::with('users')->find($this->editingRoleId) : null;
+        $editingRole = $this->editingRoleId ? $roleRepo->findWithUsers($this->editingRoleId) : null;
 
         return view('livewire.admin.roles-manager', [
             'roles' => $roles,

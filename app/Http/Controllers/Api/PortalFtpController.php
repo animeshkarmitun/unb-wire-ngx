@@ -190,7 +190,7 @@ class PortalFtpController extends Controller
         // deliveries.channel_id is FK RESTRICT — a channel with history cannot
         // be hard-deleted. "Remove" = disable + wipe credentials; a fresh,
         // never-used channel is deleted outright.
-        $used = DBChannelUsed($channel->id);
+        $used = $this->channelHasDeliveries($channel->id);
         if ($used) {
             $channel->update([
                 'status' => 'disabled',
@@ -242,7 +242,7 @@ class PortalFtpController extends Controller
                 ]));
             }
         } catch (\Throwable $e) {
-            // Notification failure must not break the state change.
+            Log::warning('Portal FTP status client notification failed', ['client_id' => $user->client_id, 'error' => $e->getMessage()]);
         }
 
         return response()->json([
@@ -308,12 +308,12 @@ class PortalFtpController extends Controller
                 ['message' => $user->name.' ('.$user->client->name.') '.$verb.' the client FTP channel'],
             ));
         } catch (\Throwable $e) {
-            // Staff notification failure must not break the client action.
+            Log::warning('Portal FTP staff notification failed', ['client_id' => $user->client_id, 'error' => $e->getMessage()]);
         }
     }
-}
 
-function DBChannelUsed(int $channelId): bool
-{
-    return DB::table('deliveries')->where('channel_id', $channelId)->exists();
+    private function channelHasDeliveries(int $channelId): bool
+    {
+        return DB::table('deliveries')->where('channel_id', $channelId)->exists();
+    }
 }

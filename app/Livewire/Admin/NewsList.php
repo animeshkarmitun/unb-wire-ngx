@@ -10,6 +10,8 @@ use App\Services\StoryFilterService;
 use App\Services\StoryService;
 use App\Support\CsvSanitizer;
 use App\Support\StoryFilter;
+use Illuminate\Contracts\View\View;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Response;
 use Illuminate\Support\Str;
 use Livewire\Component;
@@ -248,7 +250,8 @@ class NewsList extends Component
                 $this->dispatch('toast', message: 'Story published to wire feed.');
             }
         } catch (\Throwable $e) {
-            $this->dispatch('toast', message: 'Failed to update story: '.$e->getMessage());
+            Log::warning('NewsList::togglePublish failed', ['story_id' => $id, 'error' => $e->getMessage()]);
+            $this->dispatch('toast', message: 'Failed to update story. Please try again.');
         }
     }
 
@@ -260,7 +263,8 @@ class NewsList extends Component
             $story->delete();
             $this->dispatch('toast', message: 'Story moved to trash.');
         } catch (\Throwable $e) {
-            $this->dispatch('toast', message: 'Failed to delete story: '.$e->getMessage());
+            Log::warning('NewsList::deleteStory failed', ['story_id' => $id, 'error' => $e->getMessage()]);
+            $this->dispatch('toast', message: 'Failed to delete story. Please try again.');
         }
     }
 
@@ -311,7 +315,8 @@ class NewsList extends Component
             $this->selectAll = false;
             $this->dispatch('toast', message: 'Selected stories deleted.');
         } catch (\Throwable $e) {
-            $this->dispatch('toast', message: 'Failed to delete stories: '.$e->getMessage());
+            Log::warning('NewsList::bulkDelete failed', ['story_ids' => $this->selectedStories, 'error' => $e->getMessage()]);
+            $this->dispatch('toast', message: 'Failed to delete stories. Please try again.');
         }
     }
 
@@ -344,7 +349,7 @@ class NewsList extends Component
         }, $fileName, ['Content-Type' => 'text/csv']);
     }
 
-    public function render()
+    public function render(): View
     {
         $repo = app(StoryRepository::class);
 

@@ -4,7 +4,6 @@ namespace App\Http\Middleware;
 
 use App\Models\ClientApiKey;
 use App\Models\ClientUser;
-use App\Services\ApiKeyService;
 use App\Support\RateLimitHelper;
 use Closure;
 use Illuminate\Http\Request;
@@ -16,7 +15,7 @@ use Symfony\Component\HttpFoundation\Response;
  * Resolves a Client from either a Sanctum ClientUser token or a ClientApiKey.
  *
  * Mode:
- *  - 'required': 401 if unauthenticated, 403 if deactivated or suspended.
+ *  - 'required': 401 if unauthenticated, 403 if deactivated, suspended, or lacking required scope.
  *  - 'optional': proceeds with client=null if unauthenticated; 403 if deactivated or suspended.
  *
  * Sets on request attributes:
@@ -26,9 +25,7 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class ResolveClient
 {
-    public function __construct(private ApiKeyService $apiKeySvc) {}
-
-    public function handle(Request $request, Closure $next, string $mode = 'required'): Response
+    public function handle(Request $request, Closure $next, string $mode = 'required', ?string $requiredScope = null): Response
     {
         // Already resolved by another middleware?
         if ($request->attributes->get('client')) {
@@ -71,6 +68,11 @@ class ResolveClient
                 }
 
                 if (! $key->expires_at || $key->expires_at->isFuture()) {
+                    $scopes = is_string($key->scopes) ? (json_decode($key->scopes, true) ?? []) : (array) $key->scopes;
+                    if ($requiredScope !== null && ! in_array($requiredScope, $scopes, true)) {
+                        return response()->json(['message' => 'Insufficient scope'], 403);
+                    }
+
                     $key->update(['last_used_at' => now()]);
 
                     if (! RateLimitHelper::disabled()) {

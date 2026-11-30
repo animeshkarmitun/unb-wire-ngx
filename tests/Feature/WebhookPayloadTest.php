@@ -64,7 +64,7 @@ class WebhookPayloadTest extends TestCase
         $this->assertEquals('MEDIA-123', $data['media'][0]['public_id']);
         $this->assertEquals('photo', $data['media'][0]['kind']);
         $this->assertEquals('Test Caption', $data['media'][0]['caption']);
-        $this->assertEquals(url("/api/v1/media/{$media->id}/download"), $data['media'][0]['download_url']);
+        $this->assertEquals(url("/api/v1/media/{$media->public_id}/download"), $data['media'][0]['download_url']);
     }
 
     public function test_builds_payload_for_killed_story()

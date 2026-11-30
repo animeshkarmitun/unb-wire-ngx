@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Admin;
 
+use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Component;
 use Livewire\WithPagination;
@@ -62,7 +63,7 @@ class NotificationCenter extends Component
         return '/admin';
     }
 
-    public function render()
+    public function render(): View
     {
         $query = Auth::user()->notifications();
 

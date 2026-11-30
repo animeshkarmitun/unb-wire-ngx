@@ -59,7 +59,7 @@ class PortalApiTest extends TestCase
             'client_id' => $client->id,
             'name' => 'Suite Key',
             'key_hash' => hash('sha256', $rawKey),
-            'scopes' => json_encode(['feed:read']),
+            'scopes' => ['feed:read'],
             'rate_limit_rpm' => 60,
         ]);
         $this->authHeader = 'Bearer '.$rawKey;
@@ -347,7 +347,7 @@ class PortalApiTest extends TestCase
             'client_id' => $client->id,
             'name' => 'Test Key',
             'key_hash' => hash('sha256', $rawKey),
-            'scopes' => json_encode(['feed:read']),
+            'scopes' => ['feed:read'],
             'rate_limit_rpm' => 60,
         ]);
 
@@ -377,7 +377,7 @@ class PortalApiTest extends TestCase
             'client_id' => $client->id,
             'name' => 'Test Key',
             'key_hash' => hash('sha256', $rawKey),
-            'scopes' => json_encode(['feed:read']),
+            'scopes' => ['feed:read'],
             'rate_limit_rpm' => 60,
         ]);
 
@@ -406,7 +406,7 @@ class PortalApiTest extends TestCase
             'client_id' => $client->id,
             'name' => 'Test Key',
             'key_hash' => hash('sha256', $rawKey),
-            'scopes' => json_encode(['feed:read']),
+            'scopes' => ['feed:read'],
             'rate_limit_rpm' => 60,
         ]);
 
@@ -436,7 +436,7 @@ class PortalApiTest extends TestCase
             'client_id' => $client->id,
             'name' => 'Revoked Key',
             'key_hash' => hash('sha256', $rawKey),
-            'scopes' => json_encode(['feed:read']),
+            'scopes' => ['feed:read'],
             'rate_limit_rpm' => 60,
             'revoked_at' => now()->subDay(),
         ]);
@@ -465,7 +465,7 @@ class PortalApiTest extends TestCase
             'client_id' => $client->id,
             'name' => 'Expired Key',
             'key_hash' => hash('sha256', $rawKey),
-            'scopes' => json_encode(['feed:read']),
+            'scopes' => ['feed:read'],
             'rate_limit_rpm' => 60,
             'expires_at' => now()->subHour(),
         ]);
@@ -518,7 +518,7 @@ class PortalApiTest extends TestCase
             'client_id' => $client->id,
             'name' => 'Test Key',
             'key_hash' => hash('sha256', $rawKey),
-            'scopes' => json_encode(['feed:read']),
+            'scopes' => ['feed:read'],
             'rate_limit_rpm' => 60,
         ]);
 
@@ -590,7 +590,7 @@ class PortalApiTest extends TestCase
             'client_id' => $client->id,
             'name' => 'Rate Test Key',
             'key_hash' => hash('sha256', $rawKey),
-            'scopes' => json_encode(['feed:read']),
+            'scopes' => ['feed:read'],
             'rate_limit_rpm' => 60,
         ]);
 
@@ -624,7 +624,7 @@ class PortalApiTest extends TestCase
             'client_id' => $client->id,
             'name' => 'Story Rate Test Key',
             'key_hash' => hash('sha256', $rawKey),
-            'scopes' => json_encode(['feed:read']),
+            'scopes' => ['feed:read'],
             'rate_limit_rpm' => 300,
         ]);
         $auth = ['Authorization' => 'Bearer '.$rawKey];

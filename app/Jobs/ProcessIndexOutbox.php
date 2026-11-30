@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\Story;
+use App\Repositories\IndexOutboxRepository;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Carbon;
@@ -26,10 +27,11 @@ class ProcessIndexOutbox implements ShouldQueue
     public function handle(): void
     {
         $batch = (int) config('services.meilisearch.batch_size', 50);
-        $rows = DB::table('index_outbox')->where('status', 'pending')->orderBy('id')->limit($batch)->get();
+        $outbox = app(IndexOutboxRepository::class);
+        $rows = $outbox->getPendingBatch($batch);
 
         if ($rows->isNotEmpty()) {
-            DB::table('index_outbox')->whereIn('id', $rows->pluck('id'))->update(['attempts' => DB::raw('attempts + 1')]);
+            $outbox->markBatchProcessing($rows->pluck('id')->map(fn ($id) => (int) $id)->all());
 
             $stories = Story::whereIn('public_id', $rows->pluck('document_id'))->get()->keyBy('public_id');
             $host = config('services.meilisearch.host');
@@ -46,15 +48,19 @@ class ProcessIndexOutbox implements ShouldQueue
                             Http::withHeaders(['Authorization' => "Bearer {$key}"])->post("{$host}/indexes/{$row->index_name}/documents", $docs)->throw();
                         }
                     }
-                    DB::table('index_outbox')->where('id', $row->id)->update(['status' => 'done', 'processed_at' => now()]);
+                    $outbox->markDone((int) $row->id);
                 } catch (\Throwable $e) {
                     Log::error('index_outbox failed', ['id' => $row->id, 'error' => $e->getMessage()]);
-                    $attempts = $row->attempts + 1;
-                    DB::table('index_outbox')->where('id', $row->id)->update(['status' => $attempts >= 3 ? 'failed' : 'pending']);
+                    $attempts = ((int) $row->attempts) + 1;
+                    if ($attempts >= 3) {
+                        $outbox->markFailed((int) $row->id);
+                    } else {
+                        $outbox->markPending((int) $row->id);
+                    }
                 }
             }
         }
-        DB::table('index_outbox')->where('status', 'done')->where('processed_at', '<', now()->subDays(7))->delete();
+        $outbox->purgeCompleted(7);
     }
 
     private function buildPayload(object $row, ?Story $story): ?array
@@ -80,16 +86,23 @@ class ProcessIndexOutbox implements ShouldQueue
 
     public static function lagSeconds(): ?int
     {
-        $oldest = DB::table('index_outbox')->where('status', 'pending')->min('created_at');
+        return self::lagFromOldestTimestamp(
+            DB::table('index_outbox')->where('status', 'pending')->min('created_at')
+        );
+    }
 
+    public static function lagFromOldestTimestamp(mixed $oldest): ?int
+    {
         if (! $oldest) {
             return 0;
         }
 
         try {
             $oldestDt = Carbon::parse($oldest)->setTimezone('UTC');
-        } catch (\Throwable) {
-            return 0;
+        } catch (\Throwable $e) {
+            Log::warning('ProcessIndexOutbox invalid outbox timestamp', ['created_at' => $oldest, 'error' => $e->getMessage()]);
+
+            return null;
         }
 
         $delta = now('UTC')->getTimestamp() - $oldestDt->getTimestamp();

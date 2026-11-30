@@ -44,7 +44,7 @@ class WebhookPayloadBuilder
                         'public_id' => trim((string) $m->public_id),
                         'kind' => $m->kind,
                         'caption' => $m->pivot?->caption_override ?: $m->caption,
-                        'download_url' => url("/api/v1/media/{$m->id}/download"),
+                        'download_url' => url('/api/v1/media/'.trim((string) $m->public_id).'/download'),
                     ])->toArray(),
             ],
         ];

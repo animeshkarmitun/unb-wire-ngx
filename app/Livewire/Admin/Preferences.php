@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Admin;
 
+use Illuminate\Contracts\View\View;
 use Livewire\Attributes\Validate;
 use Livewire\Component;
 
@@ -39,7 +40,7 @@ class Preferences extends Component
         $this->density = auth()->user()->density ?? 'comfortable';
     }
 
-    public function render()
+    public function render(): View
     {
         return view('livewire.admin.preferences');
     }

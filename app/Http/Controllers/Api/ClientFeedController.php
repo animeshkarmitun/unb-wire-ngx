@@ -11,6 +11,8 @@ use App\Support\FeedCache;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 
 class ClientFeedController extends Controller
 {
@@ -45,17 +47,22 @@ class ClientFeedController extends Controller
         }
 
         if ($since) {
+            $decoded = base64_decode($since, true);
+            if ($decoded === false || trim($decoded) === '') {
+                throw ValidationException::withMessages(['since' => ['Invalid since cursor.']]);
+            }
             try {
-                $decoded = base64_decode($since, true);
-                if ($decoded && str_contains($decoded, '|')) {
+                if (str_contains($decoded, '|')) {
                     [$ts, $id] = explode('|', $decoded, 2);
                     $dt = Carbon::parse($ts);
                     $q->where(fn ($qq) => $qq->where('published_at', '<', $dt)->orWhere(fn ($q2) => $q2->where('published_at', $dt)->where('public_id', '<', $id)));
                 } else {
-                    $dt = Carbon::parse(base64_decode($since));
+                    $dt = Carbon::parse($decoded);
                     $q->where('published_at', '>', $dt);
                 }
             } catch (\Throwable $e) {
+                Log::warning('Malformed client feed cursor', ['client_id' => $client?->id, 'error' => $e->getMessage()]);
+                throw ValidationException::withMessages(['since' => ['Invalid since cursor format.']]);
             }
         }
 

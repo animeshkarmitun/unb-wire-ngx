@@ -79,7 +79,8 @@ class OpenAiProviderTest extends TestCase
         $this->assertStringNotContainsString('<html>', $result->error);
         $this->assertStringContainsString('500', $result->error);
         $this->assertNull($result->headline);
-        $this->assertSame('AI Generated headline', 'AI Generated headline');
+        $this->assertSame(0, $result->tokensIn);
+        $this->assertSame(0, $result->tokensOut);
     }
 
     public function test_malformed_body_does_not_throw_and_returns_something(): void
