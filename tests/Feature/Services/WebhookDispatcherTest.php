@@ -68,7 +68,7 @@ class WebhookDispatcherTest extends TestCase
 
         $ordinary = MediaAsset::factory()->create(['kind' => 'photo', 'status' => 'library', 'uploaded_by' => $author->id]);
         $addonOnly = MediaAsset::factory()->create(['kind' => 'photo', 'status' => 'library', 'uploaded_by' => $author->id]);
-        $story->media()->attach([$ordinary->id => ['role' => 'featured'], $addonOnly->id => ['role' => 'gallery']]);
+        $story->media()->attach([$ordinary->id => ['role' => 'featured'], $addonOnly->id => ['role' => 'inline']]);
         DB::table('package_media')->insert(['package_id' => $pkgAddon->id, 'asset_id' => $addonOnly->id, 'added_at' => now()]);
 
         Http::fake(['https://example.com/hook' => Http::response('ok', 200)]);
