@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Client;
 use App\Models\ClientPackage;
 use App\Models\Story;
 use App\Repositories\StoryRepository;
@@ -87,7 +88,7 @@ class PortalController extends Controller
             $linked = $mediaSvc->linkedPackageIds($stories->flatMap->media->pluck('id')->unique()->all());
             $activeIds = $mediaSvc->activePackageIds($client);
 
-            $stories = $stories->map(fn ($s) => self::formatStoryList($s, $mediaSvc, $linked, $activeIds));
+            $stories = $stories->map(fn ($s) => self::formatStoryList($s, $mediaSvc, $linked, $activeIds, $ent, $client));
 
             return [
                 'data' => $stories,
@@ -110,13 +111,12 @@ class PortalController extends Controller
     {
         $client = $request->attributes->get('client');
 
-        $activeSub = ClientPackage::where('client_id', $client->id)
-            ->where(fn ($q) => $q->whereNull('starts_at')->orWhere('starts_at', '<=', now()))
-            ->where(fn ($q) => $q->whereNull('ends_at')->orWhere('ends_at', '>', now()))
-            ->where('status', 'active')
-            ->whereHas('package', fn ($p) => $p->where('status', 'active'))
+        $activeSubs = ClientPackage::currentlyActive()
+            ->where('client_id', $client->id)
             ->with('package')
-            ->first();
+            ->get();
+        $activeSub = $activeSubs->first(fn (ClientPackage $cp) => ! ($cp->package?->isAddon() ?? false))
+            ?? $activeSubs->first();
 
         $notes = is_string($client->notes) ? json_decode($client->notes, true) : (is_array($client->notes) ? $client->notes : []);
         $usage = $quotaSvc->getUsage($client);
@@ -166,7 +166,7 @@ class PortalController extends Controller
             $linked = $mediaSvc->linkedPackageIds($s->media->pluck('id')->unique()->all());
             $activeIds = $mediaSvc->activePackageIds($client);
 
-            return ['data' => self::formatStoryDetail($s, $mediaSvc, $linked, $activeIds), 'status' => 200];
+            return ['data' => self::formatStoryDetail($s, $mediaSvc, $linked, $activeIds, $ent, $client), 'status' => 200];
         });
 
         return response()->json(
@@ -205,19 +205,25 @@ class PortalController extends Controller
         }
     }
 
-    private static function formatStoryList($s, ?MediaEntitlementService $mediaSvc = null, array $linked = [], array $activeIds = []): array
-    {
+    private static function formatStoryList(
+        $s,
+        ?MediaEntitlementService $mediaSvc = null,
+        array $linked = [],
+        array $activeIds = [],
+        ?array $entitlement = null,
+        ?Client $client = null,
+    ): array {
         $media = collect($s->media);
-        if ($mediaSvc !== null) {
-            // COS-79: per-asset entitlements â€” package-linked assets require an
+        if ($mediaSvc !== null && $client !== null) {
+            // COS-79: per-asset entitlements — package-linked assets require an
             // active linked package; embargo/body-role rules remain. Batched
-            // link data avoids per-asset queries across feed pages.
-            $client = request()->attributes->get('client');
+            // link and entitlement data avoid per-story queries across feed pages.
             $allowed = collect($mediaSvc->visibleMediaForWithLinks(
                 $client,
                 $media,
                 $linked,
-                $activeIds
+                $activeIds,
+                $entitlement
             ))->pluck('id')->all();
 
             $media = $media->filter(fn ($m) => in_array($m->id, $allowed, true) || $m->pivot?->role === 'body');
@@ -249,9 +255,15 @@ class PortalController extends Controller
         ];
     }
 
-    private static function formatStoryDetail($s, ?MediaEntitlementService $mediaSvc = null, array $linked = [], array $activeIds = []): array
-    {
-        return array_merge(self::formatStoryList($s, $mediaSvc, $linked, $activeIds), [
+    private static function formatStoryDetail(
+        $s,
+        ?MediaEntitlementService $mediaSvc = null,
+        array $linked = [],
+        array $activeIds = [],
+        ?array $entitlement = null,
+        ?Client $client = null,
+    ): array {
+        return array_merge(self::formatStoryList($s, $mediaSvc, $linked, $activeIds, $entitlement, $client), [
             'body_html' => $s->body_html,
         ]);
     }

@@ -86,13 +86,13 @@ class RevisionService
         if ($expectedVersion !== null && (int) $story->version !== $expectedVersion) {
             throw new ConflictHttpException('Version conflict — story has been modified');
         }
-        $story->update(['locked_by' => $actor->id, 'locked_at' => now()]);
         $target = $story->versions()->where('version', $version)->first();
         if (! $target) {
             throw new UnprocessableEntityHttpException("Version {$version} not found for this story");
         }
 
         return DB::transaction(function () use ($story, $target, $actor, $version) {
+            $story->update(['locked_by' => $actor->id, 'locked_at' => now()]);
             $fromVersion = $story->version;
             $snap = $target->snapshot;
             $data = [];

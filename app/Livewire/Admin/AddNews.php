@@ -3,7 +3,6 @@
 namespace App\Livewire\Admin;
 
 use App\Jobs\GenerateDerivatives;
-use App\Jobs\ProcessIndexOutbox;
 use App\Models\AiGeneration;
 use App\Models\Category;
 use App\Models\MediaAsset;
@@ -1169,23 +1168,9 @@ class AddNews extends Component
         $this->dupBlocked = false;
 
         try {
-            // Wizard publish may be invoked from draft by an editor/admin with publish permission.
-            // Walk through the workflow so every transition is audited.
-            if ($s->status === 'changes_requested') {
-                $svc->transition($s, 'in_review', auth()->user());
-                $s->refresh();
-            }
-            if ($s->status === 'draft') {
-                $svc->transition($s, 'in_review', auth()->user());
-                $s->refresh();
-            }
-            if ($s->status === 'in_review') {
-                $svc->transition($s, 'approved', auth()->user());
-                $s->refresh();
-            }
-            if ($s->status === 'approved') {
-                $svc->transition($s, 'published', auth()->user(), 'manual', $customPublishedAt);
-            }
+            // Wizard publish may be invoked from draft or changes_requested by an
+            // editor/admin with publish permission; run all transitions atomically.
+            $s = $svc->publishThroughWorkflow($s, auth()->user(), $customPublishedAt);
         } catch (\Throwable $e) {
             $this->dispatch('toast', message: $e->getMessage());
 
@@ -1196,7 +1181,6 @@ class AddNews extends Component
         $this->status = $s->status;
 
         if ($s->status === 'published') {
-            dispatch(new ProcessIndexOutbox);
             $this->successState = 'published';
             $this->dispatch('toast', message: 'Story successfully published to wire feed');
         }
@@ -1214,21 +1198,8 @@ class AddNews extends Component
             $this->autosave();
         }
 
-        $repo = app(StoryRepository::class);
-        $story = $repo->findOrFail($this->storyId);
-
-        $repo->createNote($story, [
-            'user_id' => auth()->id(),
-            'body' => $this->noteBody,
-            'is_internal' => true,
-        ]);
-
-        $repo->createEvent($story, [
-            'actor_id' => auth()->id(),
-            'action' => 'note_added',
-            'from_status' => $this->status,
-            'to_status' => $this->status,
-        ]);
+        $story = app(StoryRepository::class)->findOrFail($this->storyId);
+        app(NoteService::class)->add($story, auth()->user(), $this->noteBody);
 
         $this->noteBody = '';
         $this->dispatch('toast', message: 'Note added to newsroom thread');

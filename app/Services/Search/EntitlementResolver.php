@@ -3,8 +3,8 @@
 namespace App\Services\Search;
 
 use App\Models\Client;
+use App\Models\ClientPackage;
 use App\Models\Story;
-use Illuminate\Support\Facades\DB;
 
 class EntitlementResolver
 {
@@ -83,17 +83,9 @@ class EntitlementResolver
 
     private function currentRows(Client $client)
     {
-        return DB::table('client_packages')
-            ->join('packages', 'packages.id', '=', 'client_packages.package_id')
+        return ClientPackage::query()
+            ->currentlyActiveJoined()
             ->where('client_packages.client_id', $client->id)
-            ->where('client_packages.status', 'active')
-            ->where('packages.status', 'active')
-            ->where(function ($q) {
-                $q->whereNull('client_packages.ends_at')->orWhere('client_packages.ends_at', '>', now());
-            })
-            ->where(function ($q) {
-                $q->whereNull('client_packages.starts_at')->orWhere('client_packages.starts_at', '<=', now());
-            })
             ->select('packages.entitlement_filter')
             ->get();
     }

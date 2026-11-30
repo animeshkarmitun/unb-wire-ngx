@@ -11,7 +11,7 @@ import {
   TrendingItem,
   StreamPhotoItem,
 } from "./types";
-import { getApiKey, setApiKey, clearApiKey, authHeaders, getPortalToken, setPortalToken, clearPortalToken, portalAuthHeaders, combinedAuthHeaders } from "../lib/auth";
+import { getApiKey, setApiKey, clearApiKey, getPortalToken, setPortalToken, clearPortalToken, portalAuthHeaders, combinedAuthHeaders } from "../lib/auth";
 import LoginModal from "../components/LoginModal";
 import ForgotPasswordModal from "../components/ForgotPasswordModal";
 import {
@@ -102,7 +102,7 @@ export default function ClientPortal() {
     try {
       const base = process.env.NEXT_PUBLIC_LARAVEL_URL ?? "http://localhost:8000";
       const res = await fetch(`${base}/api/v1/portal/story/${s.public_id}`, {
-        headers: { ...authHeaders() },
+        headers: { ...combinedAuthHeaders() },
       });
       if (res.ok) {
         const j = await res.json();

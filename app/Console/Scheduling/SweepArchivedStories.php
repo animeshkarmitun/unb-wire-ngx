@@ -4,50 +4,41 @@ namespace App\Console\Scheduling;
 
 use App\Jobs\ProcessIndexOutbox;
 use App\Models\Story;
-use App\Support\FeedCache;
-use App\Support\IndexOutbox;
-use Illuminate\Support\Facades\DB;
+use App\Models\User;
+use App\Services\StoryService;
+use Illuminate\Support\Facades\Log;
 
 class SweepArchivedStories
 {
-    public function handle(): array
+    public function handle(?StoryService $stories = null): array
     {
+        $stories ??= app(StoryService::class);
+        $fallbackActor = null;
         $archived = [];
 
         Story::query()
+            ->with(['owner', 'category'])
             ->where('status', 'published')
             ->where('published_at', '<', now()->subMonths(12))
-            ->chunkById(100, function ($stories) use (&$archived) {
-                foreach ($stories as $s) {
-                    DB::transaction(function () use ($s) {
-                        $s->update(['status' => 'archived']);
-                        DB::table('index_outbox')->insert([
-                            [
-                                'index_name' => 'main',
-                                'op' => 'delete',
-                                'document_id' => $s->public_id,
-                                'status' => 'pending',
-                                'attempts' => 0,
-                                'created_at' => now(),
-                            ],
-                            [
-                                'index_name' => 'archive',
-                                'op' => 'upsert',
-                                'document_id' => $s->public_id,
-                                'status' => 'pending',
-                                'attempts' => 0,
-                                'created_at' => now(),
-                            ],
-                        ]);
-                    });
+            ->chunkById(100, function ($batch) use ($stories, &$fallbackActor, &$archived) {
+                foreach ($batch as $s) {
+                    $actor = $s->owner
+                        ?? ($s->created_by ? User::find($s->created_by) : null)
+                        ?? ($fallbackActor ??= User::where('status', 'active')->orderByDesc('is_superadmin')->first());
+
+                    if (! $actor) {
+                        Log::warning('SweepArchivedStories skipped story without valid actor', ['story_id' => $s->public_id]);
+
+                        continue;
+                    }
+
+                    $stories->transition($s, 'archived', $actor, 'scheduler');
                     $archived[] = $s->public_id;
-                    IndexOutbox::enqueue('staff', $s->public_id);
                 }
-                ProcessIndexOutbox::dispatch();
             });
 
-        if (! empty($archived)) {
-            FeedCache::bump();
+        if ($archived !== []) {
+            ProcessIndexOutbox::dispatch();
         }
 
         return $archived;

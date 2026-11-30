@@ -154,6 +154,27 @@ class StoryService
         return app(NoteService::class)->add($story, $actor, $body, $kind);
     }
 
+    public function publishThroughWorkflow(
+        Story $story,
+        User $actor,
+        ?Carbon $customPublishedAt = null,
+        string $gate = 'manual',
+    ): Story {
+        return DB::transaction(function () use ($story, $actor, $customPublishedAt, $gate) {
+            if ($story->status === 'changes_requested' || $story->status === 'draft') {
+                $story = $this->transition($story, 'in_review', $actor, $gate);
+            }
+            if ($story->status === 'in_review') {
+                $story = $this->transition($story, 'approved', $actor, $gate);
+            }
+            if ($story->status === 'approved') {
+                $story = $this->transition($story, 'published', $actor, $gate, $customPublishedAt);
+            }
+
+            return $story;
+        });
+    }
+
     public function transition(
         Story $story,
         string $to,
@@ -249,7 +270,11 @@ class StoryService
                     'attempts' => 0,
                     'created_at' => now(),
                 ]);
-                dispatch(new FanoutStory($story->id))->afterResponse();
+                if ($gate === 'scheduler' || app()->runningInConsole()) {
+                    dispatch(new FanoutStory($story->id));
+                } else {
+                    dispatch(new FanoutStory($story->id))->afterResponse();
+                }
             }
             if ($to === 'killed') {
                 DB::table('index_outbox')->insert([
@@ -260,7 +285,31 @@ class StoryService
                     'attempts' => 0,
                     'created_at' => now(),
                 ]);
-                dispatch(new FanoutStory($story->id))->afterResponse();
+                if ($gate === 'scheduler' || app()->runningInConsole()) {
+                    dispatch(new FanoutStory($story->id));
+                } else {
+                    dispatch(new FanoutStory($story->id))->afterResponse();
+                }
+            }
+            if ($to === 'archived') {
+                DB::table('index_outbox')->insert([
+                    [
+                        'index_name' => 'main',
+                        'op' => 'delete',
+                        'document_id' => $story->public_id,
+                        'status' => 'pending',
+                        'attempts' => 0,
+                        'created_at' => now(),
+                    ],
+                    [
+                        'index_name' => 'archive',
+                        'op' => 'upsert',
+                        'document_id' => $story->public_id,
+                        'status' => 'pending',
+                        'attempts' => 0,
+                        'created_at' => now(),
+                    ],
+                ]);
             }
 
             // Editorial notifications — centralized so every caller triggers them

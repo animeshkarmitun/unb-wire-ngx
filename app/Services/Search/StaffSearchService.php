@@ -28,8 +28,8 @@ class StaffSearchService
             return null;
         }
 
-        $host = config('services.meilisearch.host') ?? env('MEILISEARCH_HOST');
-        $key = config('services.meilisearch.key') ?? env('MEILISEARCH_KEY');
+        $host = config('services.meilisearch.host');
+        $key = config('services.meilisearch.key');
 
         if (! $host || ! $key) {
             return null;

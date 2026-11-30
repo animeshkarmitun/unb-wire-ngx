@@ -5,7 +5,7 @@ namespace App\Repositories;
 use App\Models\ClientPackage;
 use App\Models\Package;
 use Illuminate\Database\Eloquent\Collection;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Collection as SupportCollection;
 
 class PackageRepository
 {
@@ -40,8 +40,8 @@ class PackageRepository
 
     public function subscriberCount(int $packageId): int
     {
-        return ClientPackage::where('package_id', $packageId)
-            ->where('status', 'active')
+        return ClientPackage::currentlyActive()
+            ->where('package_id', $packageId)
             ->count();
     }
 
@@ -53,17 +53,30 @@ class PackageRepository
     public function activeSubscribersWithClients(): Collection
     {
         return ClientPackage::with('client')
-            ->where('status', 'active')
+            ->currentlyActive()
             ->get();
     }
 
-    public function getActiveEntitlements(): Collection
+    public function getActiveEntitlements(): SupportCollection
     {
-        return DB::table('client_packages')
-            ->join('packages', 'packages.id', '=', 'client_packages.package_id')
-            ->where('client_packages.status', 'active')
+        return ClientPackage::query()
+            ->currentlyActiveJoined()
             ->select('client_packages.client_id', 'packages.entitlement_filter')
             ->get();
+    }
+
+    public function activeSubscriptionsForClient(int $clientId, bool $excludeAddons = false): Collection
+    {
+        $subs = ClientPackage::with('package')
+            ->currentlyActive()
+            ->where('client_id', $clientId)
+            ->get();
+
+        if (! $excludeAddons) {
+            return $subs;
+        }
+
+        return $subs->filter(fn (ClientPackage $cp) => ! ($cp->package?->isAddon() ?? false))->values();
     }
 
     // ─── Write Methods ─────────────────────────────────────────

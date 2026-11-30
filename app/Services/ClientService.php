@@ -9,8 +9,10 @@ use App\Models\ClientPackage;
 use App\Models\Package;
 use App\Models\Role;
 use App\Repositories\AuditLogRepository;
+use App\Repositories\PackageRepository;
 use App\Services\Billing\QuotaService;
 use App\Services\Delivery\FtpDiskFactory;
+use App\Support\CsvSanitizer;
 use App\Support\NetworkGuard;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Collection;
@@ -537,18 +539,9 @@ class ClientService
         if ($packageModel) {
             // Deactivate prior base subscriptions instead of stacking them;
             // entitlement resolver reads only active rows (COS-79).
-            $oldBaseIds = DB::table('client_packages')
-                ->join('packages', 'packages.id', '=', 'client_packages.package_id')
-                ->where('client_packages.client_id', $client->id)
-                ->where('client_packages.status', 'active')
-                ->get(['client_packages.id', 'packages.entitlement_filter'])
-                ->filter(function ($row) {
-                    $filter = is_string($row->entitlement_filter)
-                        ? json_decode($row->entitlement_filter, true)
-                        : (array) $row->entitlement_filter;
-
-                    return empty($filter['is_addon']);
-                })
+            $oldBaseIds = app(PackageRepository::class)
+                ->activeSubscriptionsForClient($client->id)
+                ->filter(fn (ClientPackage $cp) => ! ($cp->package?->isAddon() ?? false))
                 ->pluck('id');
 
             if ($oldBaseIds->isNotEmpty()) {
@@ -586,18 +579,9 @@ class ClientService
             if ($packageModel) {
                 // Deactivate prior base subscriptions instead of stacking them
                 // (COS-79); entitlement resolver reads only active rows.
-                $oldBaseIds = DB::table('client_packages')
-                    ->join('packages', 'packages.id', '=', 'client_packages.package_id')
-                    ->where('client_packages.client_id', $client->id)
-                    ->where('client_packages.status', 'active')
-                    ->get(['client_packages.id', 'packages.entitlement_filter'])
-                    ->filter(function ($row) {
-                        $filter = is_string($row->entitlement_filter)
-                            ? json_decode($row->entitlement_filter, true)
-                            : (array) $row->entitlement_filter;
-
-                        return empty($filter['is_addon']);
-                    })
+                $oldBaseIds = app(PackageRepository::class)
+                    ->activeSubscriptionsForClient($client->id)
+                    ->filter(fn (ClientPackage $cp) => ! ($cp->package?->isAddon() ?? false))
                     ->pluck('id');
 
                 if ($oldBaseIds->isNotEmpty()) {
@@ -717,17 +701,35 @@ class ClientService
         $filename = $selectedOnly ? 'unb-clients-selected.csv' : 'unb-clients.csv';
 
         return response()->streamDownload(function () use ($clients) {
+            $clients->loadMissing(['clientPackages.package', 'clientChannels']);
+            $clientIds = $clients->pluck('id')->all();
+            $downloadCounts = $clientIds !== []
+                ? DB::table('downloads')
+                    ->whereIn('client_id', $clientIds)
+                    ->groupBy('client_id')
+                    ->select('client_id', DB::raw('COUNT(*) as cnt'))
+                    ->pluck('cnt', 'client_id')
+                : collect();
+
+            $quotaService = app(QuotaService::class);
             $handle = fopen('php://output', 'w');
             fputcsv($handle, ['name', 'type', 'city', 'tier', 'package', 'status', 'channels', 'renewal', 'downloads_this_cycle', 'quota']);
 
             foreach ($clients as $client) {
-                $meta = $this->getClientMeta($client);
-                $tier = $meta['tier'] ?? 'Standard';
-                $pkg = $client->clientPackages->first()?->package?->name ?? ($meta['package_name'] ?? 'Standard Wire');
+                $notes = (! empty($client->notes) && str_starts_with($client->notes, '{'))
+                    ? (json_decode($client->notes, true) ?: [])
+                    : [];
+
+                $baseSub = $client->clientPackages->first(fn ($sub) => $sub->status === 'active' && $sub->package && ! $sub->package->isAddon())
+                    ?? $client->clientPackages->first();
+                $pkgName = (string) ($baseSub?->package?->name ?? ($notes['package_name'] ?? 'Standard Wire'));
+                $tier = str_contains(strtolower($pkgName), 'premium')
+                    ? 'Premium'
+                    : (str_contains(strtolower($pkgName), 'basic') ? 'Basic' : ($pkgName !== '' ? 'Standard' : ($notes['tier'] ?? 'Standard')));
                 $status = $client->status === 'suspended' ? 'paused' : ($client->status === 'closed' ? 'deactivated' : 'active');
 
                 $chans = ['portal'];
-                if ($meta['channels']['email']['on'] ?? true) {
+                if ($notes['channels']['email']['on'] ?? true) {
                     $chans[] = 'email';
                 }
                 if ($client->clientChannels->where('type', 'ftp')->where('status', 'active')->count()) {
@@ -737,22 +739,23 @@ class ClientService
                     $chans[] = 'api';
                 }
 
-                $renewal = $client->clientPackages->first()?->ends_at?->format('j M Y') ?? 'Ã¢â‚¬â€';
-                $dl = $meta['usage']['dl'] ?? 0;
-                $quota = $meta['usage']['quota'] ?? 800;
+                $renewal = $baseSub?->ends_at?->format('j M Y') ?? '—';
+                $dl = (int) ($downloadCounts[$client->id] ?? 0);
+                $limits = $quotaService->getQuotaLimits($client);
+                $quota = $limits['media_quota'] ?? ($limits['stories_quota'] ?? 'Unlimited');
 
-                fputcsv($handle, [
+                fputcsv($handle, CsvSanitizer::sanitizeRow([
                     $client->name,
-                    $meta['display_type'] ?? $client->type,
-                    $meta['city'] ?? 'Dhaka',
+                    $notes['display_type'] ?? $client->type,
+                    $notes['city'] ?? 'Dhaka',
                     $tier,
-                    $pkg,
+                    $pkgName,
                     $status,
                     implode(' + ', $chans),
                     $renewal,
                     $dl,
                     $quota,
-                ]);
+                ]));
             }
 
             fclose($handle);

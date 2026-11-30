@@ -415,3 +415,24 @@ Admin-only, and package deletion must protect existing subscribers.
   original downloads.
 - System Admin UI controls package defaults; subscription history is protected from
   destructive deletion.
+
+---
+
+## `DEC-021`: Architectural Convergence, Trigger-Backed Immutability & Fail-Closed Portal Access
+
+### Context
+
+Post-v1 architecture and security review identified fragmented `client_packages` queries across 7 code paths, duplicated webhook dispatch logic between fanout and retries, non-atomic multi-step publish transitions and scheduler bypasses, owner-bypassable `REVOKE UPDATE, DELETE FROM PUBLIC` grants that also contradicted mutable `deliveries` retry columns, `env()` calls breaking `config:cache`, unsanitized CSV exports, and an unauthenticated guest fallback on `/story/[id]`.
+
+### Decision
+
+- **Single Active-Subscription Query:** `ClientPackage::scopeCurrentlyActive()` and `scopeCurrentlyActiveJoined()` are the single canonical definition for active, in-window subscriptions on active packages; all resolvers, quota calculations, billing, media entitlements, and portal context resolve through them (fail-closed on 0 active subscriptions; no guest preview on `/api/v1/portal/*`).
+- **Unified Webhook Dispatch & Publish Workflow:** `App\Services\Delivery\WebhookDispatcher` handles signed raw-body JSON delivery and `MediaEntitlementService` media filtering for both `FanoutStory` and `ProcessDeliveriesCommand`. Multi-step editorial publication runs atomically via `StoryService::publishThroughWorkflow()`, and `LiftEmbargoedStories` / `SweepArchivedStories` transition through `StoryService::transition(..., gate: 'scheduler')`.
+- **PostgreSQL Trigger Immutability vs Mutable Delivery State:** `deliveries` is explicitly mutable state (`GRANT UPDATE ON deliveries TO PUBLIC`, no mutation trigger), whereas `audit_logs`, `story_notes`, `story_events`, and `downloads` are protected against mutation via PostgreSQL `BEFORE UPDATE/DELETE` triggers (`2026_11_29_000001_harden_append_only_triggers.php`) while permitting FK `SET NULL` cascades.
+- **CSV & Runtime Hardening:** Shared `App\Support\CsvSanitizer` neutralizes formula prefixes on all CSV exports; runtime config lives under `config/unb.php` and `config/services.php` (zero `env()` calls inside `app/`); portal search, downloads, and `/story/[id]` send `combinedAuthHeaders()` and prompt sign-in when unauthenticated instead of showing mock stories.
+
+### Consequences
+
+- Every delivery, portal feed, quota, and invoice path agrees on subscription activity.
+- `php artisan config:cache` succeeds safely without dropping Meilisearch or S3/CDN settings.
+- Immutable logs cannot be tampered with even by the PostgreSQL table owner, while delivery retries continue to update `deliveries` status cleanly.

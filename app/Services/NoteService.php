@@ -6,6 +6,7 @@ use App\Models\Story;
 use App\Models\StoryNote;
 use App\Models\User;
 use App\Repositories\AuditLogRepository;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class NoteService
@@ -27,28 +28,32 @@ class NoteService
             $kind = 'note';
         }
 
-        $note = $story->notes()->create([
-            'user_id' => $author->id,
-            'kind' => $kind,
-            'is_internal' => true,
-            'body' => $body,
-            'created_at' => now(),
-        ]);
+        $note = DB::transaction(function () use ($story, $author, $body, $kind) {
+            $note = $story->notes()->create([
+                'user_id' => $author->id,
+                'kind' => $kind,
+                'is_internal' => true,
+                'body' => $body,
+                'created_at' => now(),
+            ]);
 
-        $story->events()->create([
-            'actor_id' => $author->id,
-            'action' => 'note_added',
-            'from_status' => $story->status,
-            'to_status' => $story->status,
-            'payload' => ['note_id' => $note->id],
-        ]);
+            $story->events()->create([
+                'actor_id' => $author->id,
+                'action' => 'note_added',
+                'from_status' => $story->status,
+                'to_status' => $story->status,
+                'payload' => ['note_id' => $note->id],
+            ]);
 
-        app(AuditLogRepository::class)->log(
-            'note_added',
-            'Story',
-            $story->id,
-            ['note_id' => $note->id],
-        );
+            app(AuditLogRepository::class)->log(
+                'note_added',
+                'Story',
+                $story->id,
+                ['note_id' => $note->id],
+            );
+
+            return $note;
+        });
 
         // Notify story owner + all prior note authors (excluding current author)
         $participantIds = $story->notes()

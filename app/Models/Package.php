@@ -39,4 +39,9 @@ class Package extends Model
     {
         return $this->hasMany(ClientPackage::class);
     }
+
+    public function isAddon(): bool
+    {
+        return ! empty($this->entitlement_filter['is_addon']);
+    }
 }
