@@ -2,7 +2,7 @@
 
 **Status:** ✅ Completed
 **Dependencies:** M13-SEC-001 (SecurityHeaders)
-**Parent ADR:** `docs/security-audit-report.md` #8 warn ("full script-src CSP deferred — inline-script heavy; nonce-based CSP is a dedicated hardening task")
+**Parent ADR:** `docs/audits/2026-09-23-security-audit-report.md` #8 warn ("full script-src CSP deferred — inline-script heavy; nonce-based CSP is a dedicated hardening task")
 
 ---
 

@@ -2,7 +2,7 @@
 
 **Status:** ⏳ Pending
 **Dependencies:** FIX-001, FIX-002
-**Parent ADR:** FR-DST-002, `docs/audit-remaining-todo.md` Phase B
+**Parent ADR:** FR-DST-002, `docs/audits/2026-09-06-codebase-audit-remaining-todo.md` Phase B
 
 ---
 

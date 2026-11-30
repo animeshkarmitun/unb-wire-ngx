@@ -27,6 +27,7 @@ Request / Linear Issue (COS-XX)
 ```
 
 > Historical ACT-DP artifacts in `docs/tasks/` and `docs/workflow/reviews/` are kept as archive only; new tasks do not require per-ticket markdown task files or separate review report files.
+> **Dated Audits:** All architecture, security, and code-quality audit reports must be committed under `docs/audits/YYYY-MM-DD-<topic>.md` with an explicit `**Audit Date:** YYYY-MM-DD` header (and updated `**Status:**` once phases ship).
 
 ---
 
