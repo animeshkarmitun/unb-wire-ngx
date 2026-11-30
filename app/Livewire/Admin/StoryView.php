@@ -2,13 +2,16 @@
 
 namespace App\Livewire\Admin;
 
+use App\Models\MediaAsset;
 use App\Models\Story;
 use App\Repositories\StoryRepository;
 use App\Services\NoteService;
 use App\Services\RbacService;
 use App\Services\RevisionService;
 use App\Services\StoryService;
+use Illuminate\Contracts\View\View;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Log;
 use Livewire\Component;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
@@ -130,8 +133,9 @@ class StoryView extends Component
             $this->showRestoreConfirm = false;
             $this->dispatch('toast', message: 'Version conflict — story was modified since you loaded it. Refresh and try again.');
         } catch (\Throwable $e) {
+            Log::warning('StoryView::confirmRestore failed', ['story_id' => $this->story->id, 'error' => $e->getMessage()]);
             $this->showRestoreConfirm = false;
-            $this->dispatch('toast', message: $e->getMessage());
+            $this->dispatch('toast', message: 'Failed to restore story version. Please try again.');
         }
     }
 
@@ -166,7 +170,7 @@ class StoryView extends Component
         $this->dispatch('toast', message: 'Status updated to '.ucfirst(str_replace('_', ' ', $toStatus)));
     }
 
-    public function getFeaturedMediaProperty()
+    public function getFeaturedMediaProperty(): ?MediaAsset
     {
         return $this->story->media->firstWhere('pivot.role', 'featured')
             ?? $this->story->media->firstWhere('kind', 'image')
@@ -190,7 +194,7 @@ class StoryView extends Component
         return app(StoryRepository::class)->latestRail($this->story->language, 5, $this->story->id);
     }
 
-    public function render()
+    public function render(): View
     {
         $this->story->loadMissing('versions.creator', 'events.actor', 'notes.user', 'tags', 'media', 'category', 'owner', 'deliveries');
 

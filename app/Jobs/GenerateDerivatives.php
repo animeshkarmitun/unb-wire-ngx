@@ -6,6 +6,7 @@ use App\Models\MediaAsset;
 use App\Support\ImageWebpConverter;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 
 class GenerateDerivatives implements ShouldQueue
@@ -30,6 +31,13 @@ class GenerateDerivatives implements ShouldQueue
         try {
             $bytes = Storage::disk($asset->storage_disk)->get($asset->original_path);
         } catch (\Throwable $e) {
+            Log::warning('GenerateDerivatives failed reading source asset', [
+                'asset_id' => $this->assetId,
+                'disk' => $asset->storage_disk,
+                'path' => $asset->original_path,
+                'error' => $e->getMessage(),
+            ]);
+
             return;
         }
 

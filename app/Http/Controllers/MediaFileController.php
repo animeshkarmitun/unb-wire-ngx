@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\MediaAsset;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -68,6 +69,12 @@ class MediaFileController extends Controller
         try {
             return redirect()->away(Storage::disk($disk)->temporaryUrl($path, now()->addMinutes(5)));
         } catch (\Throwable $e) {
+            Log::warning('MediaFileController temporaryUrl failed', [
+                'asset_id' => $a->public_id,
+                'disk' => $disk,
+                'path' => $path,
+                'error' => $e->getMessage(),
+            ]);
             abort(404);
         }
     }

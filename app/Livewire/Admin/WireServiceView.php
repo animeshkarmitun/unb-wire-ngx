@@ -2,9 +2,11 @@
 
 namespace App\Livewire\Admin;
 
-use App\Models\Setting;
+use App\Models\Story;
+use App\Repositories\SettingRepository;
 use App\Services\RbacService;
 use App\Services\WireFeedService;
+use Illuminate\Contracts\View\View;
 use Illuminate\Support\Collection;
 use Livewire\Component;
 
@@ -30,9 +32,8 @@ class WireServiceView extends Component
     {
         $this->service = in_array($service, ['en', 'bn']) ? $service : 'en';
 
-        $s = Setting::where('key', 'service.'.$this->service)->first();
-        if ($s && is_array($s->value)) {
-            $v = $s->value;
+        $v = app(SettingRepository::class)->get('service.'.$this->service);
+        if (is_array($v)) {
             $this->wireName = $v['wireName'] ?? ($this->service === 'bn' ? 'UNB বাংলা সার্ভিস' : 'UNB English Wire');
             $this->description = $v['description'] ?? '';
             $this->enabled = $v['enabled'] ?? true;
@@ -62,18 +63,11 @@ class WireServiceView extends Component
             'description' => 'nullable|string|max:500',
         ]);
 
-        Setting::updateOrCreate(
-            ['key' => 'service.'.$this->service],
-            [
-                'value' => [
-                    'wireName' => $this->wireName,
-                    'description' => $this->description,
-                    'enabled' => $this->enabled,
-                ],
-                'updated_by' => auth()->id(),
-                'updated_at' => now(),
-            ]
-        );
+        app(SettingRepository::class)->set('service.'.$this->service, [
+            'wireName' => $this->wireName,
+            'description' => $this->description,
+            'enabled' => $this->enabled,
+        ]);
 
         $this->showConfigModal = false;
         $this->dispatch('toast', message: 'Wire configuration updated successfully.');
@@ -84,7 +78,7 @@ class WireServiceView extends Component
         return app(WireFeedService::class)->categories($this->service);
     }
 
-    public function getHeroStoryProperty()
+    public function getHeroStoryProperty(): ?Story
     {
         return app(WireFeedService::class)->heroStory($this->service, $this->search, $this->activeCategory);
     }
@@ -111,7 +105,7 @@ class WireServiceView extends Component
         return app(WireFeedService::class)->tickerHeadlines($this->service);
     }
 
-    public function render()
+    public function render(): View
     {
         return view('livewire.admin.wire-service-view', [
             'categories' => $this->categories,

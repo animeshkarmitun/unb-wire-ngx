@@ -245,7 +245,6 @@ class PortalController extends Controller
             'tags' => $s->tags->pluck('name')->values()->all(),
             'caps' => $media->reject(fn ($m) => $m->isEmbargoed() || $m->pivot?->role === 'body')->pluck('caption')->filter()->values()->all(),
             'media' => $media->reject(fn ($m) => $m->isEmbargoed() || $m->pivot?->role === 'body')->values()->map(fn ($m) => [
-                'id' => $m->id,
                 'public_id' => $m->public_id,
                 'caption' => $m->caption ?: $m->title,
                 'kind' => $m->kind,

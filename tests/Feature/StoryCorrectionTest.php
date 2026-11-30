@@ -99,7 +99,7 @@ class StoryCorrectionTest extends TestCase
             'client_id' => $client->id,
             'name' => 'k',
             'key_hash' => hash('sha256', $raw),
-            'scopes' => json_encode(['feed:read']),
+            'scopes' => ['feed:read'],
             'rate_limit_rpm' => 60,
         ]);
         $auth = ['Authorization' => 'Bearer '.$raw];

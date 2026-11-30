@@ -23,6 +23,9 @@ return Application::configure(basePath: dirname(__DIR__))
             SecurityHeaders::class,
             EnsureActiveStaff::class,
         ]);
+        $middleware->api(append: [
+            SecurityHeaders::class,
+        ]);
         $middleware->alias([
             'active.staff' => EnsureActiveStaff::class,
             'rbac' => EnsureRbac::class,
@@ -32,5 +35,9 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        //
+        $exceptions->context(fn () => array_filter([
+            'user_id' => auth()->id(),
+            'path' => request()?->path(),
+            'method' => request()?->method(),
+        ]));
     })->create();

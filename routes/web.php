@@ -1,8 +1,8 @@
 <?php
 
+use App\Http\Controllers\Admin\StoryReaderController;
 use App\Http\Controllers\MediaFileController;
 use App\Http\Controllers\ProfileController;
-use App\Models\Story;
 use App\Services\DashboardService;
 use App\Services\DocxImportService;
 use App\Services\RbacService;
@@ -77,15 +77,9 @@ Route::get('/admin/service/{service}', function (string $service) {
     return view('admin.service', ['service' => $service]);
 })->middleware(['auth', 'verified'])->name('admin.service');
 
-Route::get('/admin/story/{publicId}', function (string $publicId) {
-    $story = Story::where('public_id', $publicId)->firstOrFail();
-
-    // COS-63: gate by the story's language module.
-    $rbac = app(RbacService::class);
-    abort_unless($rbac->can(auth()->user(), $rbac->storiesModuleFor($story->language), 'view'), 403);
-
-    return view('admin.story', ['publicId' => $publicId, 'story' => $story]);
-})->middleware(['auth', 'verified'])->name('admin.story');
+Route::get('/admin/story/{publicId}', [StoryReaderController::class, 'show'])
+    ->middleware(['auth', 'verified'])
+    ->name('admin.story');
 
 Route::get('/admin/preferences', function () {
     return view('admin.preferences');

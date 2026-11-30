@@ -23,6 +23,17 @@ class IndexOutboxRepository
             ->update(['attempts' => $attempts + 1]);
     }
 
+    public function markBatchProcessing(array $ids): void
+    {
+        if ($ids === []) {
+            return;
+        }
+
+        DB::table('index_outbox')
+            ->whereIn('id', $ids)
+            ->update(['attempts' => DB::raw('attempts + 1')]);
+    }
+
     public function markDone(int $id): void
     {
         DB::table('index_outbox')

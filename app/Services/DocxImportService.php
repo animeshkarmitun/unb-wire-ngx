@@ -190,6 +190,8 @@ class DocxImportService
             .'</w:body></w:document>';
     }
 
+    private const MAX_XML_BYTES = 10 * 1024 * 1024;
+
     private function documentXml(string $path): string
     {
         $zip = new \ZipArchive;
@@ -198,11 +200,18 @@ class DocxImportService
             throw new \RuntimeException('not_docx');
         }
         try {
+            $stat = $zip->statName('word/document.xml');
+            if ($stat === false || (int) ($stat['size'] ?? 0) > self::MAX_XML_BYTES) {
+                throw new \RuntimeException('not_docx');
+            }
             $xml = $zip->getFromName('word/document.xml');
         } finally {
             $zip->close();
         }
-        if ($xml === false) {
+        if ($xml === false || strlen($xml) > self::MAX_XML_BYTES) {
+            throw new \RuntimeException('not_docx');
+        }
+        if (preg_match('/<!(?:DOCTYPE|ENTITY)\b/i', $xml) === 1) {
             throw new \RuntimeException('not_docx');
         }
 
@@ -217,7 +226,7 @@ class DocxImportService
     private function parseParagraphs(string $xml): array
     {
         libxml_use_internal_errors(true);
-        $root = simplexml_load_string($xml);
+        $root = simplexml_load_string($xml, \SimpleXMLElement::class, LIBXML_NONET | LIBXML_NOCDATA | LIBXML_NOERROR);
         libxml_clear_errors();
         if ($root === false) {
             throw new \RuntimeException('not_docx');

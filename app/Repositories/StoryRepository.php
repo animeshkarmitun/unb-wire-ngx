@@ -20,18 +20,25 @@ use Illuminate\Support\Str;
 
 class StoryRepository
 {
+    public function __construct(private ?StoryFilterService $filters = null) {}
+
+    private function filterService(): StoryFilterService
+    {
+        return $this->filters ??= app(StoryFilterService::class);
+    }
+
     // ─── Read Methods ───────────────────────────────────────────
 
     public function filteredList(StoryFilter $f, int $perPage = 15): LengthAwarePaginator
     {
-        return $this->sorted(app(StoryFilterService::class)->filter(Story::query(), $f), $f)
+        return $this->sorted($this->filterService()->filter(Story::query(), $f), $f)
             ->with(['category', 'subCategory', 'owner.role', 'assignedEditor', 'lockedBy', 'notes.user.role'])
             ->paginate($perPage);
     }
 
     public function filteredIds(StoryFilter $f, int $perPage = 15): array
     {
-        return $this->sorted(app(StoryFilterService::class)->filter(Story::query(), $f), $f)
+        return $this->sorted($this->filterService()->filter(Story::query(), $f), $f)
             ->paginate($perPage)
             ->pluck('id')
             ->map(fn ($id) => (string) $id)
@@ -40,7 +47,7 @@ class StoryRepository
 
     public function filteredCount(StoryFilter $f): int
     {
-        return app(StoryFilterService::class)->filter(Story::query(), $f)->count();
+        return $this->filterService()->filter(Story::query(), $f)->count();
     }
 
     public function findWithDetails(int $id): ?Story
@@ -195,7 +202,7 @@ class StoryRepository
 
     public function exportQuery(StoryFilter $f): Collection
     {
-        return $this->sorted(app(StoryFilterService::class)->filter(Story::query(), $f), $f)
+        return $this->sorted($this->filterService()->filter(Story::query(), $f), $f)
             ->with(['category', 'subCategory', 'owner'])
             ->get();
     }
@@ -371,7 +378,7 @@ class StoryRepository
 
     // ─── Private Helpers ───────────────────────────────────────
 
-    private function sorted(Builder $query, StoryFilter $f)
+    private function sorted(Builder $query, StoryFilter $f): Builder
     {
         $dir = $f->sortDir;
         switch ($f->sortField) {

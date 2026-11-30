@@ -5,6 +5,7 @@ namespace App\Livewire\Admin;
 use App\Models\Client;
 use App\Repositories\DeliveryRepository;
 use App\Services\RbacService;
+use Illuminate\Contracts\View\View;
 use Livewire\Component;
 use Livewire\WithPagination;
 
@@ -67,7 +68,7 @@ class DistributionLog extends Component
         $this->dispatch('toast', message: 'Queued for retry');
     }
 
-    public function render()
+    public function render(): View
     {
         $repo = app(DeliveryRepository::class);
         $deliveries = $repo->paginateWithFilters(

@@ -5,6 +5,8 @@ namespace App\Livewire\Admin;
 use App\Models\User;
 use App\Services\AuditQueryService;
 use App\Services\RbacService;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Contracts\View\View;
 use Livewire\Component;
 
 class AuditLogBrowser extends Component
@@ -58,7 +60,7 @@ class AuditLogBrowser extends Component
         $this->dispatch('auditResetPage');
     }
 
-    public function getResultsProperty()
+    public function getResultsProperty(): LengthAwarePaginator
     {
         return app(AuditQueryService::class)->search(
             actorId: null,
@@ -71,7 +73,7 @@ class AuditLogBrowser extends Component
         );
     }
 
-    public function render()
+    public function render(): View
     {
         // COS-67: resolve actor names for the current page (no "User #N" labels).
         $results = $this->results;

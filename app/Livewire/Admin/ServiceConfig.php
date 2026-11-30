@@ -2,8 +2,9 @@
 
 namespace App\Livewire\Admin;
 
-use App\Models\Setting;
+use App\Repositories\SettingRepository;
 use App\Services\RbacService;
+use Illuminate\Contracts\View\View;
 use Livewire\Component;
 
 class ServiceConfig extends Component
@@ -21,9 +22,8 @@ class ServiceConfig extends Component
         app(RbacService::class)->assertCan(auth()->user(), 'settings', 'view');
 
         $this->service = $service;
-        $s = Setting::where('key', 'service.'.$service)->first();
-        if ($s) {
-            $v = $s->value;
+        $v = app(SettingRepository::class)->get('service.'.$service);
+        if (is_array($v)) {
             $this->wireName = $v['wireName'] ?? '';
             $this->description = $v['description'] ?? '';
             $this->enabled = $v['enabled'] ?? true;
@@ -34,11 +34,15 @@ class ServiceConfig extends Component
     {
         app(RbacService::class)->assertCan(auth()->user(), 'settings', 'edit');
 
-        Setting::updateOrCreate(['key' => 'service.'.$this->service], ['value' => ['wireName' => $this->wireName, 'description' => $this->description, 'enabled' => $this->enabled], 'updated_by' => auth()->id(), 'updated_at' => now()]);
+        app(SettingRepository::class)->set('service.'.$this->service, [
+            'wireName' => $this->wireName,
+            'description' => $this->description,
+            'enabled' => $this->enabled,
+        ]);
         $this->dispatch('toast', message: 'Service config saved');
     }
 
-    public function render()
+    public function render(): View
     {
         return view('livewire.admin.service-config');
     }

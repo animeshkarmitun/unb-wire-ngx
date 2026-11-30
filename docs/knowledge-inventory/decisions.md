@@ -436,3 +436,25 @@ Post-v1 architecture and security review identified fragmented `client_packages`
 - Every delivery, portal feed, quota, and invoice path agrees on subscription activity.
 - `php artisan config:cache` succeeds safely without dropping Meilisearch or S3/CDN settings.
 - Immutable logs cannot be tampered with even by the PostgreSQL table owner, while delivery retries continue to update `deliveries` status cleanly.
+
+---
+
+## `DEC-022`: Input Hardening, `public_id` Media Exposure, Scoped Feed APIs & Structural Layering (Phase 3A)
+
+### Context
+
+Audit Phase 3A addressed input-parsing edge cases (byte-level Bangla duplicate distance, extension-only MIME intake, unrestricted DOCX XML unzip/DTD parsing), numeric `media_assets.id` leakage in API/webhook URLs, unscoped client API keys reaching feed endpoints, missing API security headers, silent exception catches, unbacked string domain states, inline route closure logic preventing clean route caching, and direct Eloquent/DB access inside controllers, jobs, and non-decomposed Livewire components.
+
+### Decision
+
+- **Content & Parser Hardening:** `DuplicateDetectionService` computes Unicode codepoint Levenshtein distances; `IntakeService::assertSafeContent()` verifies uploaded head bytes via `finfo_buffer` and rejects executable/HTML/SVG/script content independently of extension; `DocxImportService` caps decompressed OOXML XML at 10 MiB and rejects `<!DOCTYPE` / `<!ENTITY` declarations.
+- **Opaque Media Identifiers & API Scopes:** Webhook `download_url` values and portal media payloads expose `public_id` instead of sequential numeric `media_assets.id` (while `MediaAsset::scopeWhereIdentifier()` retains backwards compatibility for existing callers, and `client_user.id` / `channel.id` on portal auth/profile payloads stay deferred from scope). Client feed, story detail, story download, and search-token API routes enforce the `feed:read` scope via `ResolveClient` (`resolve.client:required,feed:read`), while `/api/v1/portal/context` requires a valid client without `feed:read`.
+- **API Hardening & Observability:** `SecurityHeaders` (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, API CSP) applies globally to API routes; `bootstrap/app.php` enriches exception log context with request metadata and correlation ID; malformed `since` cursors on `ClientFeedController` fail explicitly with HTTP 422; catch blocks in media delivery, index outbox processing, derivative generation, and FTP account helpers emit structured warnings instead of silent failures; admin Livewire catch toasts sanitize internal exception text.
+- **Domain Enums & Thin Boundary Layering:** `App\Enums\StoryStatus`, `App\Enums\MediaKind`, and `App\Enums\DeliveryStatus` formalize core backed enum states; `TusController` delegates TUS session orchestration to `UploadSessionService`; `/admin/story/{publicId}` extracts from a route closure to `StoryReaderController`; `SettingRepository`, `RoleRepository`, `IndexOutboxRepository`, and `StoryRepository` are wired cleanly at existing call sites ahead of Phase 3B god-component decomposition.
+
+### Consequences
+
+- Bangla headline similarity matches UTF-8 character edits accurately.
+- Disguised HTML/SVG/PHP payloads and XML bomb/XXE DOCX uploads fail safely at intake/import.
+- Client feed keys without `feed:read` are rejected (`403`) at middleware boundaries, and media payloads no longer leak sequential database IDs.
+- All web and admin routes remain cacheable (`php artisan route:cache`).

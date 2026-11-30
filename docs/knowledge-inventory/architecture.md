@@ -59,7 +59,12 @@
 
 Jobs call **services**, never controllers — a job is a deferred service call with
 an idempotency key. Caching lives in services (`CacheAside`); controllers and
-repositories never cache.
+repositories never cache. Backed domain enums (`App\Enums\StoryStatus`,
+`App\Enums\MediaKind`, `App\Enums\DeliveryStatus`) define canonical workflow,
+media, and delivery states (`DEC-022`). Web/upload controllers delegate domain
+orchestration (such as TUS resumable uploads via `UploadSessionService` and story
+reader gates via `StoryReaderController`) rather than embedding business logic in
+route closures.
 
 ---
 
@@ -149,7 +154,15 @@ repositories never cache.
   UI hides what the role can't do, the server still says no. Superadmin
   (`users.is_superadmin`) bypasses all RBAC checks. System roles (`is_locked`)
   editable only by superadmin. Last-superadmin self-demotion guard prevents lockout.
-- Client API keys: sha256-hashed, scoped, per-key rate limit, rotation overlap.
+- Client API keys: sha256-hashed, scoped (`feed:read` enforced via
+  `ResolveClient` middleware on feed, story detail/download, and search-token
+  endpoints), per-key rate limit, rotation overlap. API responses append
+  `SecurityHeaders` (`nosniff`, `DENY`, API CSP); media payloads expose opaque
+  `public_id` identifiers rather than sequential `media_assets.id` (`DEC-022`).
+- Intake & parser defenses (`DEC-022`): `IntakeService` inspects stream head bytes
+  with `finfo_buffer` and rejects executable/active-content payloads regardless
+  of filename extension; `DocxImportService` caps XML entry size (10 MiB) and
+  blocks DTD/entity declarations (`<!DOCTYPE` / `<!ENTITY`).
 - Environment-aware rate limiting (`config/rate-limiting.php` + `RateLimitHelper`):
   production strict, development 10x relaxed via `RATE_LIMIT_DEV_MULTIPLIER`,
   testing disabled via `RATE_LIMIT_ENABLED=false`. Named limiters registered in

@@ -5,6 +5,7 @@ namespace App\Services\Search;
 use App\Models\Client;
 use App\Models\ClientPackage;
 use App\Models\Story;
+use Illuminate\Support\Collection;
 
 class EntitlementResolver
 {
@@ -81,7 +82,7 @@ class EntitlementResolver
         ];
     }
 
-    private function currentRows(Client $client)
+    private function currentRows(Client $client): Collection
     {
         return ClientPackage::query()
             ->currentlyActiveJoined()

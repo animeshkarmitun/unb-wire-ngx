@@ -100,10 +100,50 @@ class DuplicateDetectionService
             return 1.0;
         }
 
-        $max = max(mb_strlen($a), mb_strlen($b));
-        $dist = levenshtein($a, $b);
+        $charsA = preg_split('//u', $a, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $charsB = preg_split('//u', $b, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $max = max(count($charsA), count($charsB));
+        if ($max === 0) {
+            return 0.0;
+        }
+
+        $dist = self::utf8Levenshtein(array_slice($charsA, 0, 255), array_slice($charsB, 0, 255));
 
         return max(0.0, 1 - $dist / $max);
+    }
+
+    /**
+     * Unicode-safe Levenshtein distance over arrays of UTF-8 codepoints.
+     *
+     * @param  array<int, string>  $a
+     * @param  array<int, string>  $b
+     */
+    private static function utf8Levenshtein(array $a, array $b): int
+    {
+        $lenA = count($a);
+        $lenB = count($b);
+        if ($lenA === 0) {
+            return $lenB;
+        }
+        if ($lenB === 0) {
+            return $lenA;
+        }
+
+        $prev = range(0, $lenB);
+        for ($i = 0; $i < $lenA; $i++) {
+            $curr = [$i + 1];
+            for ($j = 0; $j < $lenB; $j++) {
+                $cost = $a[$i] === $b[$j] ? 0 : 1;
+                $curr[] = min(
+                    $prev[$j + 1] + 1,
+                    $curr[$j] + 1,
+                    $prev[$j] + $cost,
+                );
+            }
+            $prev = $curr;
+        }
+
+        return $prev[$lenB];
     }
 
     private static function bodyScore(string $a, string $b, array $aGrams, ?string $aFp, ?string $bFp): float
