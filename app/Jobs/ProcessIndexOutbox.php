@@ -86,8 +86,13 @@ class ProcessIndexOutbox implements ShouldQueue
 
     public static function lagSeconds(): ?int
     {
-        $oldest = DB::table('index_outbox')->where('status', 'pending')->min('created_at');
+        return self::lagFromOldestTimestamp(
+            DB::table('index_outbox')->where('status', 'pending')->min('created_at')
+        );
+    }
 
+    public static function lagFromOldestTimestamp(mixed $oldest): ?int
+    {
         if (! $oldest) {
             return 0;
         }

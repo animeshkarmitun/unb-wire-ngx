@@ -169,11 +169,12 @@ class Phase3HardeningTest extends TestCase
         DB::table('index_outbox')->insert([
             'index_name' => 'main',
             'op' => 'upsert',
-            'document_id' => 'BAD-DATE-1',
+            'document_id' => 'LAG-TEST-1',
             'status' => 'pending',
             'attempts' => 0,
-            'created_at' => 'not-a-timestamp',
+            'created_at' => now()->subSeconds(12),
         ]);
-        $this->assertNull(ProcessIndexOutbox::lagSeconds());
+        $this->assertGreaterThanOrEqual(10, ProcessIndexOutbox::lagSeconds());
+        $this->assertNull(ProcessIndexOutbox::lagFromOldestTimestamp('not-a-timestamp'));
     }
 }
