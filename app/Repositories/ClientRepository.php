@@ -30,6 +30,16 @@ class ClientRepository
         return Client::with($relations)->find($id);
     }
 
+    public function findWithAdminRelations(int $id): ?Client
+    {
+        return Client::with(['clientChannels', 'clientPackages.package', 'clientUsers.clientRole', 'entitlementOverride'])->find($id);
+    }
+
+    public function findDefaultAdminClient(): ?Client
+    {
+        return Client::where('code', 'DST')->first() ?? Client::first();
+    }
+
     public function findWithFullRelations(int $id): ?Client
     {
         return Client::with(['clientChannels', 'clientPackages.package', 'clientUsers'])->find($id);
@@ -167,6 +177,55 @@ class ClientRepository
             ->first();
     }
 
+    public function emailChannelFor(int $clientId): ?ClientChannel
+    {
+        return $this->findChannel($clientId, 'email');
+    }
+
+    public function upsertEmailChannel(int $clientId, array $config, string $status): ClientChannel
+    {
+        return ClientChannel::updateOrCreate(
+            ['client_id' => $clientId, 'type' => 'email'],
+            [
+                'config' => $config,
+                'status' => $status,
+                'failure_count' => 0,
+            ]
+        );
+    }
+
+    /**
+     * Read client activity timeline rows recorded in audit_logs for display in the drawer.
+     *
+     * @return array<int, array{c: string, t: string, w: string}>
+     */
+    public function recentActivityFor(int $clientId, int $limit = 20): array
+    {
+        $rows = DB::table('audit_logs')
+            ->where('entity_type', 'client')
+            ->where('entity_id', $clientId)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->limit($limit)
+            ->get(['action', 'diff', 'created_at']);
+
+        $items = [];
+        foreach ($rows as $row) {
+            $diff = is_string($row->diff) ? json_decode($row->diff, true) : (is_array($row->diff) ? $row->diff : []);
+            $text = (string) ($diff['message'] ?? $row->action);
+            $color = (string) ($diff['color'] ?? '#3b6fe0');
+            $when = $row->created_at ? Carbon::parse($row->created_at)->diffForHumans() : 'Just now';
+
+            $items[] = [
+                'c' => $color,
+                't' => $text,
+                'w' => $when,
+            ];
+        }
+
+        return $items;
+    }
+
     public function createChannel(array $data): ClientChannel
     {
         return ClientChannel::create($data);
@@ -247,12 +306,16 @@ class ClientRepository
 
     // ─── Downloads ─────────────────────────────────────────────
 
-    public function recentDownloads(int $clientId, int $limit = 10): Collection
+    public function recentDownloads(int $clientId, ?int $limit = 10): Collection
     {
-        return Download::where('client_id', $clientId)
+        $query = Download::where('client_id', $clientId)
             ->with(['mediaAsset', 'clientUser'])
-            ->orderByDesc('created_at')
-            ->limit($limit)
-            ->get();
+            ->orderByDesc('created_at');
+
+        if ($limit !== null) {
+            $query->limit($limit);
+        }
+
+        return $query->get();
     }
 }

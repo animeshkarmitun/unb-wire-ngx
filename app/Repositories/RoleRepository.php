@@ -2,6 +2,7 @@
 
 namespace App\Repositories;
 
+use App\Models\Device;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
@@ -24,6 +25,26 @@ class RoleRepository
     public function findWithUsers(int $id): ?Role
     {
         return Role::with('users')->find($id);
+    }
+
+    public function findWithPermissionsAndUsersOrFail(int $id): Role
+    {
+        return Role::with(['permissions', 'users'])->findOrFail($id);
+    }
+
+    public function findWithUsersOrFail(int $id): Role
+    {
+        return Role::with('users')->findOrFail($id);
+    }
+
+    public function findWithUserCountOrFail(int $id): Role
+    {
+        return Role::withCount('users')->findOrFail($id);
+    }
+
+    public function roleNameExists(string $name): bool
+    {
+        return Role::where('name', $name)->exists();
     }
 
     public function allWithUserCounts(): Collection
@@ -121,6 +142,17 @@ class RoleRepository
         return $user->refresh();
     }
 
+    public function countOtherSuperadmins(int $excludeUserId): int
+    {
+        return User::where('is_superadmin', true)->where('id', '!=', $excludeUserId)->count();
+    }
+
+    public function revokeUserSessionsAndDevices(int $userId): void
+    {
+        DB::table('sessions')->where('user_id', $userId)->delete();
+        Device::where('user_id', $userId)->whereNull('revoked_at')->update(['revoked_at' => now()]);
+    }
+
     public function getClientRoleId(): ?int
     {
         return Role::where('type', 'client')->value('id');
@@ -130,7 +162,7 @@ class RoleRepository
 
     public function getRecentAudits(int $limit = 15): \Illuminate\Support\Collection
     {
-        return DB::table('audit_logs')->orderByDesc('created_at')->limit($limit)->get();
+        return DB::table('audit_logs')->orderByDesc('created_at')->orderByDesc('id')->limit($limit)->get();
     }
 
     public function logAudit(string $action, string $entityType, ?int $entityId, array $diff): void

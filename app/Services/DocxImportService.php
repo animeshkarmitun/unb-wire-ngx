@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Support\BriefBuilder;
+
 /**
  * Extracts text blocks from a .docx (Open XML) file and suggests a wizard
  * field mapping — headline, sub-head, byline, dateline city and body.
@@ -295,5 +297,53 @@ class DocxImportService
         $parts = preg_split('/\s+/u', trim($text), -1, PREG_SPLIT_NO_EMPTY);
 
         return $parts === false ? 0 : count($parts);
+    }
+
+    /**
+     * Map parsed DOCX blocks + user field assignments into story draft attributes.
+     *
+     * @return array<string, mixed>
+     */
+    public function mapAssignmentToStoryPayload(array $docImport, array $assignment, string $existingBrief = ''): array
+    {
+        $blocks = $docImport['blocks'] ?? [];
+        $firstFor = static function (string $field) use ($blocks, $assignment): ?int {
+            foreach ($assignment as $i => $f) {
+                if ($f === $field && isset($blocks[$i])) {
+                    return (int) $i;
+                }
+            }
+
+            return null;
+        };
+
+        $headlineIdx = $firstFor('headline');
+        if ($headlineIdx === null) {
+            throw new \RuntimeException('missing_headline');
+        }
+
+        $bodyParas = [];
+        foreach ($assignment as $i => $field) {
+            if ($field === 'body' && isset($blocks[$i]) && trim($blocks[$i]['text']) !== '') {
+                $bodyParas[] = '<p>'.e($blocks[$i]['text']).'</p>';
+            }
+        }
+
+        $subIdx = $firstFor('sub_head');
+        $bylineIdx = $firstFor('byline');
+        $bodyHtml = HtmlSanitizer::clean(implode('', $bodyParas));
+
+        return [
+            'headline' => mb_substr(trim($blocks[$headlineIdx]['text']), 0, 300),
+            'sub_head' => $subIdx !== null ? mb_substr(trim($blocks[$subIdx]['text']), 0, 300) : '',
+            'author' => $bylineIdx !== null
+                ? trim((string) preg_replace('/^\s*by\s*[:\-]?\s+/i', '', trim($blocks[$bylineIdx]['text'])))
+                : null,
+            'dateline_city' => ! empty($docImport['dateline_city'])
+                ? mb_substr((string) $docImport['dateline_city'], 0, 100)
+                : null,
+            'body_html' => $bodyHtml,
+            'brief' => $existingBrief === '' ? BriefBuilder::fromPlainText(HtmlSanitizer::text($bodyHtml)) : $existingBrief,
+        ];
     }
 }

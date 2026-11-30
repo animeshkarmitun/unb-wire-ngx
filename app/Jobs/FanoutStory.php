@@ -155,6 +155,16 @@ class FanoutStory implements ShouldQueue
             : [];
         $presentKeySet = array_flip($presentKeys);
 
+        $clientsWithExplicitEmailChannel = $matchedClients->isNotEmpty()
+            ? ClientChannel::query()
+                ->whereIn('client_id', $matchedClients->pluck('id')->all())
+                ->where('type', 'email')
+                ->pluck('client_id')
+                ->map(fn ($id) => (int) $id)
+                ->flip()
+                ->all()
+            : [];
+
         foreach ($matchedClients as $client) {
             $this->notifyClientUsers($client->id, $story, 'published', $client->clientUsers);
             $activeIds = $clientPackageIds[$client->id] ?? [];
@@ -193,6 +203,13 @@ class FanoutStory implements ShouldQueue
                             'sent_at' => now(),
                         ]);
                         $clients->recordChannelSuccess($ch->id);
+                    } elseif ($ch->type === 'email') {
+                        SendStoryEmail::dispatch($story->id, $client->id);
+                        DB::table('deliveries')->where('idempotency_key', $key)->update([
+                            'status' => 'sent',
+                            'sent_at' => now(),
+                        ]);
+                        $clients->recordChannelSuccess($ch->id);
                     }
                 } catch (\Throwable $e) {
                     if (str_contains($e->getMessage(), 'duplicate') || str_contains($e->getMessage(), 'Unique')) {
@@ -203,8 +220,8 @@ class FanoutStory implements ShouldQueue
                 }
             }
 
-            // Email delivery (only for entitled matched clients with email channel enabled)
-            if (! empty($client->notes)) {
+            // Email delivery legacy fallback only when client has no explicit email channel row.
+            if (! isset($clientsWithExplicitEmailChannel[$client->id]) && ! empty($client->notes)) {
                 $notes = is_string($client->notes) ? json_decode($client->notes, true) : ($client->notes ?? []);
                 if (! empty($notes['channels']['email']['on'])) {
                     SendStoryEmail::dispatch($story->id, $client->id);

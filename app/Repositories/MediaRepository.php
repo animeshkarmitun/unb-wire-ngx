@@ -7,6 +7,7 @@ use App\Models\MediaAsset;
 use App\Models\MediaBatch;
 use App\Models\MediaReview;
 use App\Models\Package;
+use App\Models\Story;
 use App\Models\User;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
@@ -265,9 +266,38 @@ class MediaRepository
         );
     }
 
+    public function findBatch(int $batchId): ?MediaBatch
+    {
+        return MediaBatch::find($batchId);
+    }
+
     public function findBatchWithAssets(int $batchId): ?MediaBatch
     {
         return MediaBatch::with('assets')->find($batchId);
+    }
+
+    public function getAssetsByIds(array $ids): Collection
+    {
+        return MediaAsset::whereIn('id', $ids)->get();
+    }
+
+    public function clientUsageForAsset(int $assetId, int $limit = 5): array
+    {
+        return DB::table('downloads')
+            ->join('clients', 'clients.id', '=', 'downloads.client_id')
+            ->where('downloads.item_type', 'media')
+            ->where('downloads.item_id', $assetId)
+            ->groupBy('clients.id', 'clients.name')
+            ->orderByDesc('cnt')
+            ->limit($limit)
+            ->get(['clients.name', DB::raw('count(*) as cnt')])
+            ->map(fn ($r) => [(string) $r->name, (int) $r->cnt])
+            ->all();
+    }
+
+    public function findStoryByHeadline(string $query): ?Story
+    {
+        return Story::where('headline', 'like', '%'.$query.'%')->first();
     }
 
     public function updateBatch(MediaBatch $batch, array $data): MediaBatch

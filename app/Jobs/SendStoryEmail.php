@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Mail\StoryAlert;
 use App\Models\Client;
 use App\Models\Story;
+use App\Repositories\ClientRepository;
 use App\Services\Search\EntitlementResolver;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -41,12 +42,26 @@ class SendStoryEmail implements ShouldQueue
             return;
         }
 
-        $notes = is_string($client->notes) ? json_decode($client->notes, true) : ($client->notes ?? []);
-        $emailConfig = $notes['channels']['email'] ?? [];
+        $emailChannel = app(ClientRepository::class)->emailChannelFor($client->id);
 
-        // Guard: email must be enabled
-        if (empty($emailConfig['on'])) {
-            return;
+        if ($emailChannel !== null) {
+            if ($emailChannel->status !== 'active') {
+                return;
+            }
+            $cfg = is_array($emailChannel->config) ? $emailChannel->config : [];
+            $emailConfig = [
+                'on' => true,
+                'alerts' => is_array($cfg['alerts'] ?? null) ? $cfg['alerts'] : [],
+                'list' => array_values((array) ($cfg['list'] ?? [])),
+            ];
+        } else {
+            $notes = is_string($client->notes) ? json_decode($client->notes, true) : ($client->notes ?? []);
+            $emailConfig = is_array($notes) ? ($notes['channels']['email'] ?? []) : [];
+
+            // Guard: email must be enabled
+            if (empty($emailConfig['on'])) {
+                return;
+            }
         }
 
         // Alert preference matching (same OR logic as TriggerMatcher)

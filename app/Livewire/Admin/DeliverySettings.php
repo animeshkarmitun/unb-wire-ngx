@@ -3,20 +3,14 @@
 namespace App\Livewire\Admin;
 
 use App\Models\Client;
-use App\Models\ClientApiKey;
-use App\Models\ClientChannel;
-use App\Models\Download;
-use App\Models\Setting;
+use App\Repositories\ClientRepository;
+use App\Repositories\SettingRepository;
 use App\Services\ApiKeyService;
-use App\Services\Delivery\FtpDiskFactory;
+use App\Services\ClientService;
 use App\Services\RbacService;
-use App\Support\CsvSanitizer;
-use App\Support\NetworkGuard;
-use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Contracts\View\View;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Str;
 use InvalidArgumentException;
 use Livewire\Component;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -120,21 +114,17 @@ class DeliverySettings extends Component
     {
         app(RbacService::class)->assertCan(auth()->user(), 'distribution', 'view');
 
-        // Load Global Delivery Engine Rules
-        $s = Setting::where('key', 'delivery')->first();
-        if ($s) {
-            $v = is_string($s->value) ? json_decode($s->value, true) : $s->value;
+        $v = app(SettingRepository::class)->getDeliveryConfig();
+        if ($v !== []) {
             $this->retryAttempts = $v['retryAttempts'] ?? 3;
             $this->backoffSeconds = $v['backoffSeconds'] ?? 60;
             $this->autoPauseAfter = $v['autoPauseAfter'] ?? 5;
             $this->atLeastOnce = $v['atLeastOnce'] ?? true;
         }
 
-        // Set Base API Endpoint
         $this->apiEndpoint = url('/api/v1');
 
-        // Load Initial Client (Default to The Daily Star DST or first client)
-        $initialClient = Client::where('code', 'DST')->first() ?? Client::first();
+        $initialClient = app(ClientRepository::class)->findDefaultAdminClient();
         if ($initialClient) {
             $this->selectedClientId = $initialClient->id;
             $this->loadClientSettings($initialClient);
@@ -148,7 +138,7 @@ class DeliverySettings extends Component
 
     public function selectClient(int $clientId): void
     {
-        $client = Client::find($clientId);
+        $client = app(ClientRepository::class)->findWithRelations($clientId, ['clientChannels']);
         if (! $client) {
             return;
         }
@@ -159,101 +149,15 @@ class DeliverySettings extends Component
 
     protected function loadClientSettings(Client $client): void
     {
-        // Check add-ons / entitlements for AP
-        $notes = is_string($client->notes) ? json_decode($client->notes, true) : ($client->notes ?? []);
-        $addons = $notes['addons'] ?? [];
-        $this->canAccessAp = in_array('AP World pack', $addons, true);
-
-        // Load FTP Channel
-        $ftpChan = ClientChannel::where('client_id', $client->id)->where('type', 'ftp')->first();
-        if ($ftpChan) {
-            $cfg = $ftpChan->config ?? [];
-            $this->pushMaster = ($ftpChan->status === 'active');
-            $this->sftpHost = $cfg['host'] ?? 'ftp.dailystar.com';
-            $this->sftpPort = (string) ($cfg['port'] ?? '22');
-            $this->sftpUser = $cfg['username'] ?? 'unb-delivery';
-            $this->sftpAuth = $cfg['auth_type'] ?? 'SSH key (recommended)';
-
-            $password = $cfg['password'] ?? null;
-            if ($password) {
-                try {
-                    $password = Crypt::decryptString($password);
-                } catch (DecryptException $e) {
-                    // Fallback to raw plaintext
-                }
-                $this->sftpPassword = str_repeat('•', max(0, strlen($password) - 4)).substr($password, -4);
-            } else {
-                $this->sftpPassword = '••••••••••••';
-            }
-
-            $this->wireFormat = $cfg['wire_format'] ?? 'NewsML-G2 (XML)';
-            $this->pushSchedule = $cfg['push_schedule'] ?? 'Instantly on publish';
-            $this->connectionEndpoint = 'sftp://'.($this->sftpHost ?: 'ftp.dailystar.com');
-
-            $chanCfg = $cfg['channels'] ?? [];
-            $this->chanEnglishWire = $chanCfg['english_wire'] ?? true;
-            $this->chanUnbPhotos = $chanCfg['unb_photos'] ?? true;
-            $this->chanUnbVideo = $chanCfg['unb_video'] ?? true;
-            $this->chanTigersPack = $chanCfg['tigers_pack'] ?? false;
-            $this->chanApWorld = $this->canAccessAp && ($chanCfg['ap_world'] ?? false);
-
-            if ($ftpChan->last_success_at) {
-                $this->lastPushText = 'Last successful push: '.$ftpChan->last_success_at->format('M j, g:i A').' · '.$ftpChan->failure_count.' failed in the last 7 days';
-            } else {
-                $this->lastPushText = 'Last successful push: today, 9:14 AM · '.$ftpChan->failure_count.' failed in the last 7 days';
-            }
-        } else {
-            $this->pushMaster = ($client->status === 'active');
-            $this->connectionEndpoint = 'sftp://ftp.'.Str::slug($client->name).'.com';
-            $this->lastPushText = 'Last successful push: today, 9:14 AM · 0 failed in the last 7 days';
+        $snap = app(ClientService::class)->loadDeliverySnapshot($client);
+        foreach ($snap as $prop => $value) {
+            $this->{$prop} = $value;
         }
 
-        // Load API Channel & API Key
-        $apiKey = ClientApiKey::where('client_id', $client->id)->whereNull('revoked_at')->latest()->first();
-        if ($apiKey) {
-            $maskedSuffix = substr($apiKey->key_hash, -4);
-            $this->maskedApiKey = 'unb_live_••••••••••••'.$maskedSuffix;
-            $this->rawApiKey = '';
-        } else {
-            $this->maskedApiKey = 'unb_live_••••••••••••3f9a';
-            $this->rawApiKey = '';
-        }
+        $this->rawApiKey = '';
         $this->isKeyRevealed = false;
+        $this->isSecretRevealed = false;
         $this->regenStep = 0;
-
-        $apiChan = ClientChannel::where('client_id', $client->id)->where('type', 'webhook')->first()
-            ?? ClientChannel::where('client_id', $client->id)->where('type', 'api')->first();
-        if ($apiChan) {
-            $apiCfg = $apiChan->config ?? [];
-            $this->webhookUrl = $apiCfg['url'] ?? ($apiCfg['webhook'] ?? 'https://cms.dailystar.com/hooks/unb');
-
-            $secret = $apiCfg['signing_secret'] ?? '';
-            $this->rawSigningSecret = $secret;
-            $this->maskedSigningSecret = $secret !== ''
-                ? str_repeat('•', max(0, strlen($secret) - 4)).substr($secret, -4)
-                : '';
-            $this->isSecretRevealed = false;
-            $triggers = $apiCfg['triggers'] ?? [];
-            $this->notifyBreaking = $triggers['breaking'] ?? true;
-            $this->notifyMediaPack = $triggers['media_pack'] ?? true;
-            $this->notifyExclusive = $triggers['exclusive'] ?? true;
-            $this->notifyEmbargoed = $triggers['embargoed'] ?? false;
-        }
-
-        // Load Email Alerts from Client Notes
-        if (! empty($notes['channels']['email']['list'])) {
-            $this->emailRecipients = $notes['channels']['email']['list'];
-        } elseif (! empty($client->billing_email)) {
-            $this->emailRecipients = [$client->billing_email];
-        } else {
-            $this->emailRecipients = ['newsdesk@dailystar.com', 'photo@dailystar.com'];
-        }
-
-        $emailAlerts = $notes['channels']['email']['alerts'] ?? [];
-        $this->alertBreaking = $emailAlerts['breaking'] ?? true;
-        $this->alertMediaPack = $emailAlerts['media_pack'] ?? true;
-        $this->alertExclusive = $emailAlerts['exclusive'] ?? true;
-        $this->alertSavedSearch = $emailAlerts['saved_search'] ?? false;
     }
 
     // ---- Auto-Push Actions ----
@@ -264,16 +168,12 @@ class DeliverySettings extends Component
         $this->pushMaster = ! $this->pushMaster;
 
         if ($this->selectedClientId) {
-            ClientChannel::where('client_id', $this->selectedClientId)
-                ->where('type', 'ftp')
-                ->update(['status' => $this->pushMaster ? 'active' : 'disabled']);
+            app(ClientService::class)->togglePushMaster($this->selectedClientId, $this->pushMaster);
         }
 
-        if ($this->pushMaster) {
-            $this->dispatch('toast', message: '✓ Auto-push enabled');
-        } else {
-            $this->dispatch('toast', message: 'Auto-push paused — you can still download manually');
-        }
+        $this->dispatch('toast', message: $this->pushMaster
+            ? '✓ Auto-push enabled'
+            : 'Auto-push paused — you can still download manually');
     }
 
     public function testConnection(): void
@@ -284,66 +184,21 @@ class DeliverySettings extends Component
             return;
         }
 
-        $channel = ClientChannel::where('client_id', $this->selectedClientId)->where('type', 'ftp')->first();
-        if (! $channel) {
+        $client = app(ClientRepository::class)->findWithRelations($this->selectedClientId, ['clientChannels']);
+        if (! $client || ! $client->clientChannels->firstWhere('type', 'ftp')) {
             $this->dispatch('toast', message: 'Save FTP credentials before testing the connection');
 
             return;
         }
 
-        $host = (string) ($channel->config['host'] ?? $this->sftpHost);
-        $port = (int) ($channel->config['port'] ?? $this->sftpPort ?: 22);
-
         try {
-            NetworkGuard::assertSafeHost($host, $port);
+            $latency = app(ClientService::class)->testFtpConnectionWithLatency($client);
+            $this->testBtnText = '✓ Connection OK';
+            $this->dispatch('toast', message: "SFTP connection successful ({$latency}ms)");
         } catch (InvalidArgumentException $e) {
             $this->testBtnText = '✗ Blocked';
             $this->dispatch('toast', message: $e->getMessage());
-
-            return;
-        }
-
-        $startTime = microtime(true);
-
-        try {
-            // Temporarily set a 5s timeout for the test
-            $originalConfig = $channel->config;
-            $config = $channel->config ?? [];
-            $config['timeout'] = 5;
-            $channel->config = $config;
-
-            $factory = app(FtpDiskFactory::class);
-            $disk = $factory->make($channel);
-
-            $filename = '.unb-test-'.time();
-            $disk->write($filename, 'ok');
-            $disk->delete($filename);
-
-            $latency = round((microtime(true) - $startTime) * 1000);
-
-            $channel->config = $originalConfig;
-            $cfg = $channel->config ?? [];
-            $cfg['health'] = 'ok';
-
-            $channel->update([
-                'config' => $cfg,
-                'failure_count' => 0,
-                'last_success_at' => now(),
-            ]);
-
-            $this->testBtnText = '✓ Connection OK';
-            $this->dispatch('toast', message: "SFTP connection successful ({$latency}ms)");
-
         } catch (\Throwable $e) {
-            $channel->config = $originalConfig ?? [];
-            $cfg = $channel->config ?? [];
-            $cfg['health'] = 'fail';
-
-            $channel->update([
-                'config' => $cfg,
-                'failure_count' => $channel->failure_count + 1,
-            ]);
-
             Log::warning('Admin FTP connection test failed', ['client_id' => $this->selectedClientId, 'error' => $e->getMessage()]);
             $this->testBtnText = '✗ Failed';
             $this->dispatch('toast', message: 'Connection failed. Check host, port, and credentials.');
@@ -360,40 +215,23 @@ class DeliverySettings extends Component
         app(RbacService::class)->assertCan(auth()->user(), 'distribution', 'edit');
 
         if ($this->selectedClientId) {
-            if (trim($this->sftpHost) !== '') {
-                try {
-                    NetworkGuard::assertSafeHost($this->sftpHost, (int) ($this->sftpPort ?: 22));
-                } catch (InvalidArgumentException $e) {
-                    $this->dispatch('toast', message: $e->getMessage());
+            $client = app(ClientRepository::class)->findOrFail($this->selectedClientId);
+            try {
+                app(ClientService::class)->saveSftpCredentials(
+                    $client,
+                    $this->sftpHost,
+                    $this->sftpPort,
+                    $this->sftpUser,
+                    $this->sftpAuth,
+                    $this->sftpPassword,
+                    $this->pushMaster
+                );
+                $this->connectionEndpoint = 'sftp://'.$this->sftpHost;
+            } catch (InvalidArgumentException $e) {
+                $this->dispatch('toast', message: $e->getMessage());
 
-                    return;
-                }
+                return;
             }
-
-            $channel = ClientChannel::firstOrNew([
-                'client_id' => $this->selectedClientId,
-                'type' => 'ftp',
-            ]);
-
-            $cfg = $channel->config ?? [];
-            $cfg['host'] = $this->sftpHost;
-            $cfg['port'] = $this->sftpPort;
-            $cfg['username'] = $this->sftpUser;
-            $cfg['auth_type'] = $this->sftpAuth;
-
-            // Only encrypt if password was actually changed (not masked)
-            if (! str_contains($this->sftpPassword, '••••')) {
-                $cfg['password'] = Crypt::encryptString($this->sftpPassword);
-            } else {
-                // Retain existing password if it's just masked
-                $cfg['password'] = $channel->config['password'] ?? null;
-            }
-
-            $channel->config = $cfg;
-            $channel->status = $this->pushMaster ? 'active' : 'disabled';
-            $channel->save();
-
-            $this->connectionEndpoint = 'sftp://'.$this->sftpHost;
         }
 
         $this->showCreds = false;
@@ -405,24 +243,14 @@ class DeliverySettings extends Component
         app(RbacService::class)->assertCan(auth()->user(), 'distribution', 'edit');
 
         if ($this->selectedClientId) {
-            $channel = ClientChannel::firstOrNew([
-                'client_id' => $this->selectedClientId,
-                'type' => 'ftp',
-            ]);
-
-            $cfg = $channel->config ?? [];
-            $cfg['wire_format'] = $this->wireFormat;
-            $cfg['push_schedule'] = $this->pushSchedule;
-            $cfg['channels'] = [
+            $client = app(ClientRepository::class)->findOrFail($this->selectedClientId);
+            app(ClientService::class)->savePushSettings($client, $this->wireFormat, $this->pushSchedule, [
                 'english_wire' => $this->chanEnglishWire,
                 'unb_photos' => $this->chanUnbPhotos,
                 'unb_video' => $this->chanUnbVideo,
                 'tigers_pack' => $this->chanTigersPack,
                 'ap_world' => $this->canAccessAp && $this->chanApWorld,
-            ];
-
-            $channel->config = $cfg;
-            $channel->save();
+            ]);
         }
 
         $this->dispatch('toast', message: '✓ Push settings saved — '.$this->wireFormat);
@@ -432,7 +260,6 @@ class DeliverySettings extends Component
     public function toggleRevealKey(): void
     {
         if ($this->isKeyRevealed) {
-            // Hide consumes the raw key — it can never be revealed again (FR-CLT-003: shown once)
             $this->isKeyRevealed = false;
             $this->rawApiKey = '';
 
@@ -460,23 +287,18 @@ class DeliverySettings extends Component
     {
         app(RbacService::class)->assertCan(auth()->user(), 'distribution', 'edit');
 
-        if ($this->selectedClientId) {
-            $client = Client::find($this->selectedClientId);
-            if ($client) {
-                $oldKey = ClientApiKey::where('client_id', $client->id)->whereNull('revoked_at')->latest()->first();
-                $apiKeyService = app(ApiKeyService::class);
+        $clients = app(ClientRepository::class);
+        $client = $this->selectedClientId ? $clients->findWithRelations($this->selectedClientId) : null;
+        if ($client) {
+            $oldKey = $clients->findActiveKeyForClient($client->id);
+            $apiKeyService = app(ApiKeyService::class);
+            [, $raw] = $oldKey
+                ? $apiKeyService->rotate($oldKey)
+                : $apiKeyService->issue($client, 'Regenerated Wire API Key');
 
-                if ($oldKey) {
-                    [$newKey, $raw] = $apiKeyService->rotate($oldKey);
-                } else {
-                    [$newKey, $raw] = $apiKeyService->issue($client, 'Regenerated Wire API Key');
-                }
-
-                $suffix = substr($raw, -4);
-                $this->maskedApiKey = 'unb_live_••••••••••••'.$suffix;
-                $this->rawApiKey = $raw;
-                $this->isKeyRevealed = true;
-            }
+            $this->maskedApiKey = 'unb_live_••••••••••••'.substr($raw, -4);
+            $this->rawApiKey = $raw;
+            $this->isKeyRevealed = true;
         } else {
             $this->maskedApiKey = 'unb_live_••••••••••••b71c';
             $this->rawApiKey = '';
@@ -491,33 +313,19 @@ class DeliverySettings extends Component
         app(RbacService::class)->assertCan(auth()->user(), 'distribution', 'edit');
 
         if ($this->selectedClientId) {
-            if (trim($this->webhookUrl) !== '') {
-                try {
-                    NetworkGuard::assertSafeWebhookUrl($this->webhookUrl);
-                } catch (InvalidArgumentException $e) {
-                    $this->dispatch('toast', message: $e->getMessage());
+            $client = app(ClientRepository::class)->findOrFail($this->selectedClientId);
+            try {
+                app(ClientService::class)->saveWebhookSettings($client, $this->webhookUrl, [
+                    'breaking' => $this->notifyBreaking,
+                    'media_pack' => $this->notifyMediaPack,
+                    'exclusive' => $this->notifyExclusive,
+                    'embargoed' => $this->notifyEmbargoed,
+                ]);
+            } catch (InvalidArgumentException $e) {
+                $this->dispatch('toast', message: $e->getMessage());
 
-                    return;
-                }
+                return;
             }
-
-            $channel = ClientChannel::firstOrNew([
-                'client_id' => $this->selectedClientId,
-                'type' => 'webhook',
-            ]);
-
-            $cfg = $channel->config ?? [];
-            $cfg['url'] = $this->webhookUrl;
-            $cfg['triggers'] = [
-                'breaking' => $this->notifyBreaking,
-                'media_pack' => $this->notifyMediaPack,
-                'exclusive' => $this->notifyExclusive,
-                'embargoed' => $this->notifyEmbargoed,
-            ];
-
-            $channel->config = $cfg;
-            $channel->status = 'active';
-            $channel->save();
         }
 
         $this->dispatch('toast', message: '✓ API settings saved');
@@ -558,18 +366,14 @@ class DeliverySettings extends Component
         app(RbacService::class)->assertCan(auth()->user(), 'distribution', 'edit');
 
         if ($this->selectedClientId) {
-            $client = Client::find($this->selectedClientId);
+            $client = app(ClientRepository::class)->findWithRelations($this->selectedClientId, ['clientChannels']);
             if ($client) {
-                $notes = is_string($client->notes) ? json_decode($client->notes, true) : ($client->notes ?? []);
-                $notes['channels']['email']['list'] = array_values($this->emailRecipients);
-                $notes['channels']['email']['alerts'] = [
+                app(ClientService::class)->saveEmailAlertsConfig($client, $this->emailRecipients, [
                     'breaking' => $this->alertBreaking,
                     'media_pack' => $this->alertMediaPack,
                     'exclusive' => $this->alertExclusive,
                     'saved_search' => $this->alertSavedSearch,
-                ];
-                $client->notes = json_encode($notes);
-                $client->save();
+                ]);
             }
         }
 
@@ -581,28 +385,7 @@ class DeliverySettings extends Component
     {
         app(RbacService::class)->assertCan(auth()->user(), 'distribution', 'view');
 
-        $downloads = $this->fetchDownloads(null);
-
-        $headers = [
-            'Content-Type' => 'text/csv',
-            'Content-Disposition' => 'attachment; filename="unb-license-history.csv"',
-        ];
-
-        return response()->stream(function () use ($downloads) {
-            $file = fopen('php://output', 'w');
-            fputcsv($file, ['Asset', 'License', 'Downloaded by', 'Date']);
-
-            foreach ($downloads as $row) {
-                fputcsv($file, CsvSanitizer::sanitizeRow([
-                    $row['asset'],
-                    $row['license'],
-                    $row['downloaded_by'],
-                    $row['date'],
-                ]));
-            }
-
-            fclose($file);
-        }, 200, $headers);
+        return app(ClientService::class)->exportLicenseHistoryCsv((int) $this->selectedClientId);
     }
 
     // ---- Global Engine Rules (NFR §6) ----
@@ -610,19 +393,12 @@ class DeliverySettings extends Component
     {
         app(RbacService::class)->assertCan(auth()->user(), 'distribution', 'edit');
 
-        Setting::updateOrCreate(
-            ['key' => 'delivery'],
-            [
-                'value' => [
-                    'retryAttempts' => $this->retryAttempts,
-                    'backoffSeconds' => $this->backoffSeconds,
-                    'autoPauseAfter' => $this->autoPauseAfter,
-                    'atLeastOnce' => $this->atLeastOnce,
-                ],
-                'updated_by' => auth()->id(),
-                'updated_at' => now(),
-            ]
-        );
+        app(SettingRepository::class)->set('delivery', [
+            'retryAttempts' => $this->retryAttempts,
+            'backoffSeconds' => $this->backoffSeconds,
+            'autoPauseAfter' => $this->autoPauseAfter,
+            'atLeastOnce' => $this->atLeastOnce,
+        ]);
 
         $this->dispatch('toast', message: 'Delivery settings saved');
     }
@@ -635,67 +411,22 @@ class DeliverySettings extends Component
     // ---- Computed Properties ----
     public function getSelectedClientProperty(): ?Client
     {
-        return $this->selectedClientId ? Client::find($this->selectedClientId) : null;
+        return $this->selectedClientId ? app(ClientRepository::class)->findWithRelations($this->selectedClientId) : null;
     }
 
     public function getClientsProperty(): Collection
     {
-        return Client::orderBy('name')->get();
+        return app(ClientRepository::class)->allOrdered();
     }
 
     public function getDownloadsProperty(): array
     {
-        return $this->fetchDownloads(10);
+        return $this->selectedClientId
+            ? app(ClientService::class)->licenseHistoryRows($this->selectedClientId, 10)
+            : [];
     }
 
-    /**
-     * @return array<int, array<string, string>>
-     */
-    private function fetchDownloads(?int $limit): array
-    {
-        if (! $this->selectedClientId) {
-            return [];
-        }
-
-        $query = Download::where('client_id', $this->selectedClientId)
-            ->with(['mediaAsset', 'clientUser'])
-            ->orderByDesc('created_at');
-
-        if ($limit !== null) {
-            $query->limit($limit);
-        }
-
-        $records = $query->get();
-
-        return $records->map(function ($d) {
-            $assetTitle = $d->mediaAsset?->title ?? 'Media Asset #'.$d->item_id;
-            $source = $d->mediaAsset?->source ?? 'unb';
-
-            if ($source === 'ap') {
-                $lic = 'AP';
-                $licClass = 'ap';
-            } elseif ($d->mediaAsset && str_contains(strtolower($d->mediaAsset->title), 'exclusive')) {
-                $lic = 'UNB · exclusive';
-                $licClass = 'exclusive';
-            } else {
-                $lic = 'UNB';
-                $licClass = 'unb';
-            }
-
-            $userEmail = $d->clientUser?->email ?? 'N/A';
-            $date = $d->created_at ? $d->created_at->format('M j, g:i A') : 'Recently';
-
-            return [
-                'asset' => $assetTitle,
-                'license' => $lic,
-                'lic_class' => $licClass,
-                'downloaded_by' => $userEmail,
-                'date' => $date,
-            ];
-        })->toArray();
-    }
-
-    public function render()
+    public function render(): View
     {
         return view('livewire.admin.delivery-settings', [
             'client' => $this->selectedClient,

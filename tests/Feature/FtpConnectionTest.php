@@ -114,8 +114,9 @@ class FtpConnectionTest extends TestCase
         $this->assertNotNull($this->ftpChannel->last_success_at);
         $this->assertEquals('ok', $this->ftpChannel->config['health']);
 
-        $this->client->refresh();
-        $this->assertStringContainsString('FTP connection test passed', $this->client->notes);
+        $meta = $service->getClientMeta($this->client->fresh(['clientChannels', 'clientPackages.package']));
+        $this->assertNotEmpty($meta['activity']);
+        $this->assertStringContainsString('FTP connection test passed', $meta['activity'][0]['t']);
     }
 
     public function test_client_service_test_ftp_connection_failure()
@@ -137,8 +138,9 @@ class FtpConnectionTest extends TestCase
             $this->assertEquals(1, $this->ftpChannel->failure_count);
             $this->assertEquals('fail', $this->ftpChannel->config['health']);
 
-            $this->client->refresh();
-            $this->assertStringContainsString('FTP connection failed', $this->client->notes);
+            $meta = $service->getClientMeta($this->client->fresh(['clientChannels', 'clientPackages.package']));
+            $this->assertNotEmpty($meta['activity']);
+            $this->assertStringContainsString('FTP connection failed', $meta['activity'][0]['t']);
         }
     }
 }

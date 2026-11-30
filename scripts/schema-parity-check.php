@@ -93,5 +93,11 @@ if (str_contains($contentAll, 'stories_status_published_at_index') && preg_match
     $fail('migrations: stories index not DESC (L1)');
 }
 
+if (preg_match("/client_channels_type_check.*'api'.*'ftp'.*'webhook'.*'email'/s", $contentAll)) {
+    $pass('migrations: client_channels_type_check allows email (DEC-023)');
+} else {
+    $fail('migrations: client_channels_type_check missing email (DEC-023)');
+}
+
 echo $ok ? "\nAll schema parity checks PASSED\n" : "\nSchema parity checks FAILED\n";
 exit($ok ? 0 : 1);

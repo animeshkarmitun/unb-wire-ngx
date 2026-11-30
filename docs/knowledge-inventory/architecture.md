@@ -61,10 +61,15 @@ Jobs call **services**, never controllers — a job is a deferred service call w
 an idempotency key. Caching lives in services (`CacheAside`); controllers and
 repositories never cache. Backed domain enums (`App\Enums\StoryStatus`,
 `App\Enums\MediaKind`, `App\Enums\DeliveryStatus`) define canonical workflow,
-media, and delivery states (`DEC-022`). Web/upload controllers delegate domain
-orchestration (such as TUS resumable uploads via `UploadSessionService` and story
-reader gates via `StoryReaderController`) rather than embedding business logic in
-route closures.
+media, and delivery states (`DEC-022`). Web/upload controllers delegate domain orchestration (such as TUS resumable
+uploads via `UploadSessionService` and story reader gates via
+`StoryReaderController`), and all primary admin Livewire components (`AddNews`,
+`ClientsManager`, `DeliverySettings`, `PhotoManager`, `PackagesManager`,
+`RolesManager`) operate as thin UI wrappers delegating domain workflows to
+dedicated services (`StoryService`, `DocxImportService`, `AiService`,
+`MediaUploadService`, `MediaDeskService`, `ClientService`,
+`PortalAccountService`, `QuotaService`, `PackageService`,
+`RoleManagementService`) and repositories (`DEC-023`).
 
 ---
 

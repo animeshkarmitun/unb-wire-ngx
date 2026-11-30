@@ -2,31 +2,24 @@
 
 namespace App\Livewire\Admin;
 
-use App\Jobs\GenerateDerivatives;
-use App\Models\AiGeneration;
-use App\Models\Category;
-use App\Models\MediaAsset;
-use App\Models\Story;
-use App\Models\StoryNote;
-use App\Repositories\AuditLogRepository;
+use App\Repositories\CategoryRepository;
+use App\Repositories\MediaRepository;
 use App\Repositories\StoryRepository;
 use App\Services\AiService;
 use App\Services\DocxImportService;
-use App\Services\DuplicateDetectionService;
 use App\Services\HtmlSanitizer;
+use App\Services\Media\MediaUploadService;
 use App\Services\NoteService;
 use App\Services\RbacService;
 use App\Services\RevisionService;
 use App\Services\StoryService;
-use App\Support\BriefBuilder;
-use App\Support\DisplayPrefs;
-use App\Support\ImageWebpConverter;
 use Carbon\Carbon;
-use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
+use Illuminate\Contracts\View\View;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 use Livewire\WithFileUploads;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 class AddNews extends Component
 {
@@ -40,6 +33,8 @@ class AddNews extends Component
     public int $step = 1;
 
     public ?int $storyId = null;
+
+    public int $version = 1;
 
     public string $status = 'draft';
 
@@ -91,6 +86,8 @@ class AddNews extends Component
 
     public $archiveUpload; // Upload tile inside the archive modal
 
+    public string $uploadMode = 'attach';
+
     // COS-6: story accompanying images convert to WebP by default unless
     // the uploader explicitly opts to keep the original image format.
     public bool $keepOriginalFormat = false;
@@ -137,6 +134,17 @@ class AddNews extends Component
 
     public bool $previewCollapsed = true; // prototype contract: live preview starts collapsed
 
+    // Document import (.docx -> mapping preview -> wizard fields)
+    public bool $docOpen = false;
+
+    public string $docError = '';
+
+    public $docUpload;
+
+    public ?array $docImport = null;
+
+    public array $docAssignment = [];
+
     public function togglePreview(): void
     {
         $this->previewCollapsed = ! $this->previewCollapsed;
@@ -148,8 +156,6 @@ class AddNews extends Component
         if ($language === 'bn' || $language === 'en') {
             $this->language = $language;
         }
-        // COS-63: language-aware gate â€” new stories are gated by the selected
-        // language module (stories vs stories_bn).
         $rbac = app(RbacService::class);
         $rbac->assertCan($user, $rbac->storiesModuleFor($this->language), 'create');
 
@@ -158,23 +164,23 @@ class AddNews extends Component
         $this->ownerRole = $user?->role?->name ?? 'Staff';
         $this->datelineAt = now()->setTimezone('Asia/Dhaka')->format('Y-m-d\TH:i');
 
+        $repo = app(StoryRepository::class);
         if ($id) {
-            $repo = app(StoryRepository::class);
             $s = $repo->findWithAllRelations($id);
             if (! $s) {
                 return;
             }
 
             $this->storyId = $s->id;
+            $this->version = (int) $s->version;
             $this->status = $s->status;
             $this->language = $s->language;
-            // COS-63: gate by the story's language module.
-            $rbac = app(RbacService::class);
             $rbac->assertCan($user, $rbac->storiesModuleFor($this->language), 'edit');
+
             $this->headline = $s->headline;
             $this->subHead = $s->sub_head ?? '';
             $this->datelineCity = $s->dateline_city ?? 'Dhaka';
-            $this->datelineAt = $s->dateline_at ? $s->dateline_at->setTimezone('Asia/Dhaka')->format('Y-m-d\TH:i') : now()->setTimezone('Asia/Dhaka')->format('Y-m-d\TH:i');
+            $this->datelineAt = $s->dateline_at ? $s->dateline_at->setTimezone('Asia/Dhaka')->format('Y-m-d\TH:i') : $this->datelineAt;
             $this->brief = $s->brief;
             $this->bodyHtml = $s->body_html;
             $this->priority = $s->priority;
@@ -189,15 +195,9 @@ class AddNews extends Component
             $this->ownerId = $s->owner_id;
             $this->ownerName = $s->owner?->name ?? $this->ownerName;
             $this->ownerRole = $s->owner?->role?->name ?? $this->ownerRole;
-
-            // Load tags
             $this->tags = $s->tags->pluck('name')->toArray();
 
-            // Load media
-            $mediaRows = $repo->getAttachedMedia($s->id);
-
-            foreach ($mediaRows as $m) {
-                $src = $m->staffUrl();
+            foreach ($repo->getAttachedMedia($s->id) as $m) {
                 $item = [
                     'id' => (int) $m->id,
                     'cap' => $m->caption_override ?: ($m->caption ?: $m->title),
@@ -205,7 +205,7 @@ class AddNews extends Component
                     'rights' => 'story',
                     'type' => $m->kind === 'video' ? 'video' : 'photo',
                     'grad' => 'g'.(($m->id % 8) + 1),
-                    'src' => $src,
+                    'src' => $m->staffUrl(),
                 ];
                 if ($m->role === 'featured') {
                     $this->featuredMediaId = (int) $m->id;
@@ -215,11 +215,8 @@ class AddNews extends Component
                 $this->selectedMediaIds[] = (int) $m->id;
             }
         } else {
-            // New story: prefill the writer's last-used category so publishing
-            // does not force a detour to Step 3 for one mandatory field.
-            // Still visible/changeable on Step 3 and shown in review.
-            $lastUsed = Story::where('owner_id', $user->id)->latest('id')->value('category_id');
-            if ($lastUsed && Category::find($lastUsed)) {
+            $lastUsed = $repo->lastCategoryIdForOwner((int) $user->id);
+            if ($lastUsed && app(CategoryRepository::class)->findById($lastUsed)) {
                 $this->categoryId = (string) $lastUsed;
             }
         }
@@ -244,9 +241,6 @@ class AddNews extends Component
     public function go(int $stepNumber): void
     {
         if ($stepNumber >= 1 && $stepNumber <= 4) {
-            // Stepper circles navigate freely, matching the app-data prototype
-            // (app-data/add-news.html showStep). Step-1 field integrity is still
-            // enforced at the two action gates: next() and publish().
             $this->step = $stepNumber;
             $this->autosave();
         }
@@ -264,12 +258,10 @@ class AddNews extends Component
             ]);
         }
 
-        if ($this->step === 3) {
-            if (empty($this->categoryId)) {
-                $firstCat = Category::whereNull('parent_id')->orderBy('sort_order')->first();
-                if ($firstCat) {
-                    $this->categoryId = (string) $firstCat->id;
-                }
+        if ($this->step === 3 && empty($this->categoryId)) {
+            $firstCat = app(CategoryRepository::class)->findFirstRoot();
+            if ($firstCat) {
+                $this->categoryId = (string) $firstCat->id;
             }
         }
     }
@@ -285,34 +277,26 @@ class AddNews extends Component
 
     public function updatedHeadline(): void
     {
-        if (isset($this->aiTouched['headline'])) {
-            unset($this->aiTouched['headline']);
-        }
+        unset($this->aiTouched['headline']);
         $this->dispatch('story-updated');
     }
 
     public function updatedBrief(): void
     {
-        if (isset($this->aiTouched['brief'])) {
-            unset($this->aiTouched['brief']);
-        }
+        unset($this->aiTouched['brief']);
         $this->dispatch('story-updated');
     }
 
     public function updatedBodyHtml(): void
     {
-        if (isset($this->aiTouched['body'])) {
-            unset($this->aiTouched['body']);
-        }
+        unset($this->aiTouched['body']);
         $this->dispatch('story-updated');
     }
 
     public function updatedCategoryId(): void
     {
         $this->subCategoryId = '';
-        if (isset($this->aiTouched['category'])) {
-            unset($this->aiTouched['category']);
-        }
+        unset($this->aiTouched['category']);
         $this->resetErrorBag('categoryId');
         $this->dispatch('story-updated');
     }
@@ -328,23 +312,14 @@ class AddNews extends Component
         if (! $this->mediaUpload) {
             return;
         }
-        // Default to 'attach' â€” JS dispatches 'upload-mode' with the correct mode
         $this->uploadMedia($this->uploadMode ?? 'attach');
     }
-
-    public string $uploadMode = 'attach';
 
     public function syncBody(string $html): void
     {
         $this->bodyHtml = HtmlSanitizer::clean($html);
-        // Prune-only here (live tray honesty): editor deletions mirror to
-        // attachments without a full autosave. Foreign-image stripping and
-        // persistence stay in autosave â€” stripping mid-typing detaches images
-        // registered one commit later (insert/attach ordering race).
         $this->pruneInlineBodyAttachments();
-        if (isset($this->aiTouched['body'])) {
-            unset($this->aiTouched['body']);
-        }
+        unset($this->aiTouched['body']);
         $this->dispatch('story-updated');
     }
 
@@ -357,37 +332,9 @@ class AddNews extends Component
             $bodyIds = collect();
         }
         $this->attachedMedia = array_values(array_filter($this->attachedMedia, function ($m) use ($bodyIds) {
-            if (($m['role'] ?? '') === 'body') {
-                return $bodyIds->contains((int) $m['id']);
-            }
-
-            return true;
+            return ($m['role'] ?? '') !== 'body' || $bodyIds->contains((int) $m['id']);
         }));
     }
-
-    /** Keep only <img> tags whose data-media-id belongs to this story's attachments. */
-    private function stripUnattachedInlineImgs(string $cleanHtml): string
-    {
-        $attachedIds = collect($this->attachedMedia)->pluck('id')->map(fn ($v) => (int) $v);
-
-        return (string) preg_replace_callback(
-            '/<img\b[^>]*\bdata-media-id="(\d+)"[^>]*>/i',
-            fn ($m) => $attachedIds->contains((int) $m[1]) ? $m[0] : '',
-            $cleanHtml
-        );
-    }
-
-    // ---- Document import (.docx â†’ mapping preview â†’ wizard fields) ----
-
-    public bool $docOpen = false;
-
-    public string $docError = '';
-
-    public $docUpload;
-
-    public ?array $docImport = null;
-
-    public array $docAssignment = [];
 
     public function openDocImport(): void
     {
@@ -433,8 +380,8 @@ class AddNews extends Component
             $this->docAssignment = [];
             $this->docError = match ($e->getMessage()) {
                 'empty' => 'This document has no readable text.',
-                'too_long' => 'Document is too long (max '.DocxImportService::MAX_PARAGRAPHS.' paragraphs) â€” split it before importing.',
-                default => 'Not a valid Word (.docx) file â€” re-save it from Word and try again.',
+                'too_long' => 'Document is too long (max '.DocxImportService::MAX_PARAGRAPHS.' paragraphs) — split it before importing.',
+                default => 'Not a valid Word (.docx) file — re-save it from Word and try again.',
             };
 
             return;
@@ -452,50 +399,28 @@ class AddNews extends Component
             return;
         }
 
-        $blocks = $this->docImport['blocks'];
-        $firstFor = function (string $field) use ($blocks): ?int {
-            foreach ($this->docAssignment as $i => $f) {
-                if ($f === $field && isset($blocks[$i])) {
-                    return (int) $i;
-                }
-            }
-
-            return null;
-        };
-
-        $headlineIdx = $firstFor('headline');
-        if ($headlineIdx === null) {
+        try {
+            $payload = app(DocxImportService::class)->mapAssignmentToStoryPayload(
+                $this->docImport,
+                $this->docAssignment,
+                $this->brief
+            );
+        } catch (\RuntimeException) {
             $this->docError = 'Assign a headline block first.';
 
             return;
         }
 
-        $bodyParas = [];
-        foreach ($this->docAssignment as $i => $field) {
-            if ($field === 'body' && isset($blocks[$i]) && trim($blocks[$i]['text']) !== '') {
-                $bodyParas[] = '<p>'.e($blocks[$i]['text']).'</p>';
-            }
+        $this->headline = $payload['headline'];
+        $this->subHead = $payload['sub_head'];
+        if ($payload['author'] !== null) {
+            $this->author = $payload['author'];
         }
-
-        $this->headline = mb_substr(trim($blocks[$headlineIdx]['text']), 0, 300);
-
-        $subIdx = $firstFor('sub_head');
-        $this->subHead = $subIdx !== null ? mb_substr(trim($blocks[$subIdx]['text']), 0, 300) : '';
-
-        $bylineIdx = $firstFor('byline');
-        if ($bylineIdx !== null) {
-            $this->author = trim(preg_replace('/^\s*by\s*[:\-]?\s+/i', '', trim($blocks[$bylineIdx]['text'])));
+        if ($payload['dateline_city'] !== null) {
+            $this->datelineCity = $payload['dateline_city'];
         }
-
-        if (! empty($this->docImport['dateline_city'])) {
-            $this->datelineCity = mb_substr($this->docImport['dateline_city'], 0, 100);
-        }
-
-        $this->bodyHtml = HtmlSanitizer::clean(implode('', $bodyParas));
-        if (empty($this->brief)) {
-            // COS-78: sentence-boundary brief — never cut mid-word, no stray newlines.
-            $this->brief = BriefBuilder::fromPlainText(HtmlSanitizer::text($this->bodyHtml));
-        }
+        $this->bodyHtml = $payload['body_html'];
+        $this->brief = $payload['brief'];
 
         foreach (['headline', 'brief', 'body'] as $key) {
             unset($this->aiTouched[$key]);
@@ -533,8 +458,9 @@ class AddNews extends Component
             $this->selectedMediaIds[] = $assetId;
         }
 
+        $asset = null;
         if (! $src) {
-            $asset = MediaAsset::find($assetId);
+            $asset = app(MediaRepository::class)->findById($assetId);
             $src = $asset?->staffUrl();
         }
 
@@ -555,7 +481,7 @@ class AddNews extends Component
         unset($item);
 
         if (! $found) {
-            $asset = $asset ?? MediaAsset::find($assetId);
+            $asset = $asset ?? app(MediaRepository::class)->findById($assetId);
             $this->attachedMedia[] = [
                 'id' => $assetId,
                 'cap' => $caption ?: ($asset?->caption ?: 'Featured #'.$assetId),
@@ -584,7 +510,7 @@ class AddNews extends Component
         } else {
             $this->selectedMediaIds[] = $id;
             if (! $src) {
-                $asset = MediaAsset::find($id);
+                $asset = app(MediaRepository::class)->findById($id);
                 $src = $asset?->staffUrl();
             }
             $this->attachedMedia[] = [
@@ -601,21 +527,9 @@ class AddNews extends Component
         $this->autosave();
     }
 
-    /**
-     * Register an inline body image (from the archive modal). Idempotent â€”
-     * unlike toggleMedia it never detaches. Embedded images get the role
-     * `body` so autosave can auto-prune them when the embed is removed from
-     * the body text; an already-attached asset (e.g. gallery or featured)
-     * is adopted into the body on embed.
-     *
-     * No autosave here on purpose: the embed is inserted by JS right after
-     * registration, and reconcileInlineMedia would otherwise prune the just
-     * -registered attachment before the embed syncs. Persistence happens on
-     * the next autosave (save draft, step change, publish).
-     */
     public function attachInline(int $id, string $caption = '', string $kind = 'photo', ?string $src = null): void
     {
-        if (! MediaAsset::find($id)) {
+        if (! app(MediaRepository::class)->findById($id)) {
             return;
         }
         if (in_array($id, $this->selectedMediaIds, true)) {
@@ -659,7 +573,6 @@ class AddNews extends Component
         $this->attachedMedia[$index]['cap'] = $caption;
         $this->attachedMedia[$index]['rights'] = $rights;
 
-        // If this item is the featured image, sync the featured caption too
         if ($this->attachedMedia[$index]['id'] === $this->featuredMediaId) {
             $this->featuredCaption = $caption;
         }
@@ -683,7 +596,6 @@ class AddNews extends Component
 
     public function uploadMedia(string $mode = 'featured'): void
     {
-        // Images: 50 MB max Â· Videos: 200 MB max (per FR-DST media kinds)
         $maxKb = (int) ($this->mediaUpload && str_starts_with($this->mediaUpload->getMimeType() ?? '', 'video/') ? 204800 : 51200);
 
         $this->validate([
@@ -692,7 +604,7 @@ class AddNews extends Component
 
         $file = $this->mediaUpload;
         $isVideo = str_starts_with($file->getMimeType(), 'video/');
-        $asset = $this->storeUploadedAsset($file);
+        $asset = app(MediaUploadService::class)->storeWizardAsset($file, $this->keepOriginalFormat, auth()->id());
 
         if ($mode === 'featured') {
             $this->featuredMediaId = $asset->id;
@@ -719,10 +631,6 @@ class AddNews extends Component
         $this->autosave();
     }
 
-    /**
-     * Upload from the archive modal (any mode) â€” creates the library asset,
-     * then hands the asset back to JS to apply the current mode's action.
-     */
     public function updatedArchiveUpload(): void
     {
         if (! $this->archiveUpload) {
@@ -743,7 +651,7 @@ class AddNews extends Component
             return;
         }
 
-        $asset = $this->storeUploadedAsset($this->archiveUpload);
+        $asset = app(MediaUploadService::class)->storeWizardAsset($this->archiveUpload, $this->keepOriginalFormat, auth()->id());
         $this->archiveUpload = null;
         $this->dispatch('archive-uploaded',
             id: $asset->id,
@@ -753,70 +661,9 @@ class AddNews extends Component
         );
     }
 
-    /**
-     * COS-63: the RBAC module for the wizard's current language
-     * ('stories' for English, 'stories_bn' for Bangla).
-     */
     private function storiesModule(): string
     {
         return app(RbacService::class)->storiesModuleFor($this->language);
-    }
-
-    private function storeUploadedAsset($file): MediaAsset
-    {
-        $mime = (string) $file->getMimeType();
-        $isVideo = str_starts_with($mime, 'video/');
-        $realPath = $file->getRealPath();
-        $rawBytes = (! $isVideo && is_string($realPath) && is_file($realPath))
-            ? (string) file_get_contents($realPath)
-            : '';
-
-        // COS-6: accompanying story images convert to WebP by default unless
-        // the uploader checked "Keep original image format".
-        $converted = (! $isVideo && ! $this->keepOriginalFormat && $rawBytes !== '')
-            ? ImageWebpConverter::convertBytes($rawBytes, null, 85)
-            : null;
-
-        if ($converted !== null) {
-            $path = 'media/originals/'.Str::ulid().'.webp';
-            Storage::disk('local')->put($path, $converted['bytes']);
-            $storedMime = 'image/webp';
-            $sizeBytes = $converted['size_bytes'];
-            $width = $converted['width'];
-            $height = $converted['height'];
-            $checksum = hash('sha256', $converted['bytes']);
-        } else {
-            $path = $file->store('media/originals', 'local');
-            $storedMime = $mime;
-            $sizeBytes = (int) $file->getSize();
-            $dims = (! $isVideo && is_string($realPath) && is_file($realPath)) ? @getimagesize($realPath) : false;
-            $width = is_array($dims) ? ($dims[0] ?? null) : null;
-            $height = is_array($dims) ? ($dims[1] ?? null) : null;
-            $checksum = (is_string($realPath) && is_file($realPath) ? hash_file('sha256', $realPath) : false)
-                ?: hash('sha256', $file->getClientOriginalName().time());
-        }
-
-        $asset = MediaAsset::create([
-            'kind' => $isVideo ? 'video' : 'photo',
-            'status' => 'library',
-            'title' => pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME),
-            'caption' => '',
-            'credit_line' => 'UNB',
-            'mime' => $storedMime,
-            'size_bytes' => $sizeBytes,
-            'width' => $width,
-            'height' => $height,
-            'checksum' => $checksum,
-            'storage_disk' => 'local',
-            'original_path' => $path,
-            'uploaded_by' => auth()->id(),
-        ]);
-
-        if (! $isVideo) {
-            GenerateDerivatives::dispatch($asset->id);
-        }
-
-        return $asset;
     }
 
     public function reorderMedia(array $order): void
@@ -842,13 +689,12 @@ class AddNews extends Component
     {
         $svc = $svc ?? app(AiService::class);
         $this->aiLoading = true;
-        $payload = [
+        $pack = $svc->call($kind, [
             'headline' => $this->headline,
             'brief' => $this->brief,
             'text' => $this->aiRawText ?: (HtmlSanitizer::text($this->bodyHtml) ?: $this->brief),
             'category' => $this->categoryId,
-        ];
-        $pack = $svc->call($kind, $payload, auth()->id(), $this->storyId);
+        ], auth()->id(), $this->storyId);
         $this->aiLoading = false;
 
         if (isset($pack['error'])) {
@@ -882,7 +728,7 @@ class AddNews extends Component
             $this->dispatch('quill-set-content', html: $this->bodyHtml);
         }
         if ($field === 'category' && isset($this->aiPack['category']['name'])) {
-            $cat = Category::where('name_en', 'like', '%'.$this->aiPack['category']['name'].'%')->first();
+            $cat = app(CategoryRepository::class)->findByNameLike((string) $this->aiPack['category']['name']);
             if ($cat) {
                 $this->categoryId = (string) $cat->id;
                 $this->aiTouched['category'] = true;
@@ -901,13 +747,7 @@ class AddNews extends Component
 
         if ($this->storyId) {
             $story = app(StoryRepository::class)->findOrFail($this->storyId);
-            $story->events()->create([
-                'actor_id' => auth()->id(),
-                'action' => 'ai_applied',
-                'from_status' => $story->status,
-                'to_status' => $story->status,
-                'payload' => ['fields' => [$field]],
-            ]);
+            app(AiService::class)->recordAppliedEvent($story, $field, auth()->id());
         }
     }
 
@@ -918,22 +758,7 @@ class AddNews extends Component
             return;
         }
         app(StoryRepository::class)->findOrFail($this->storyId)->update(['en_search_tags' => $this->enTagSuggestions]);
-        $this->dispatch('toast', message: 'Search tags confirmed â€” used for search indexing only');
-    }
-
-    private function loadEnTagSuggestions(): void
-    {
-        $this->enTagSuggestions = [];
-        if (! $this->storyId) {
-            return;
-        }
-        $row = AiGeneration::where('story_id', $this->storyId)->where('kind', 'en_tags')->latest('id')->first();
-        $pack = $row?->pack ?? null;
-        $pack = is_string($pack) ? json_decode($pack, true) : $pack;
-        $tags = is_array($pack) ? ($pack['tags'] ?? []) : [];
-        if (is_array($tags)) {
-            $this->enTagSuggestions = array_values(array_filter($tags, fn ($t) => is_string($t) && $t !== ''));
-        }
+        $this->dispatch('toast', message: 'Search tags confirmed — used for search indexing only');
     }
 
     public function autosave(?RbacService $rbac = null, ?StoryService $stories = null): void
@@ -943,74 +768,39 @@ class AddNews extends Component
 
         $rbac->assertCan(auth()->user(), $this->storiesModule(), 'edit');
 
-        $cleanHtml = HtmlSanitizer::clean($this->bodyHtml ?: '<p></p>');
-        $cleanHtml = $this->stripUnattachedInlineImgs($cleanHtml);
-        $this->bodyHtml = $cleanHtml;
         $this->pruneInlineBodyAttachments();
 
-        $embargo = $this->embargoUntil ? $this->parseEmbargo($this->embargoUntil) : null;
-        $dateline = $this->datelineAt ? $this->parseEmbargo($this->datelineAt) : null;
-
-        $catId = $this->categoryId ? (int) $this->categoryId : Category::first()?->id;
-        $subCatId = $this->subCategoryId ? (int) $this->subCategoryId : null;
-
-        $data = [
+        $res = $stories->saveWizardDraft($this->storyId, [
             'language' => $this->language,
-            'headline' => $this->headline ?: 'Untitled Draft',
-            'sub_head' => $this->subHead ?: null,
-            'brief' => $this->brief ?: 'â€”',
-            'body_html' => $cleanHtml,
-            'body_text' => HtmlSanitizer::text($cleanHtml),
-            'category_id' => $catId,
-            'sub_category_id' => $subCatId,
-            'dateline_city' => $this->datelineCity ?: null,
-            'dateline_at' => $dateline,
-            'is_breaking' => $this->isBreaking || $this->priority === 'flash',
+            'headline' => $this->headline,
+            'sub_head' => $this->subHead,
+            'brief' => $this->brief,
+            'body_html' => $this->bodyHtml,
+            'category_id' => $this->categoryId,
+            'sub_category_id' => $this->subCategoryId,
+            'dateline_city' => $this->datelineCity,
+            'dateline_at' => $this->datelineAt,
+            'is_breaking' => $this->isBreaking,
             'priority' => $this->priority,
-            'embargo_until' => $embargo,
-            'ai_touched' => $this->aiTouched ?: null,
-            'word_count' => str_word_count(strip_tags($cleanHtml)),
-        ];
+            'embargo_until' => $this->embargoUntil,
+            'ai_touched' => $this->aiTouched,
+            'featured_media_id' => $this->featuredMediaId,
+            'featured_caption' => $this->featuredCaption,
+            'attached_media' => $this->attachedMedia,
+            'tags' => $this->tags,
+        ], auth()->user());
 
-        $repo = app(StoryRepository::class);
-
-        if ($this->storyId) {
-            $s = $repo->findOrFail($this->storyId);
-            $stories->updateDraft($s, $data, $s->version, auth()->user());
-        } else {
-            $s = $stories->createDraft($data, auth()->user());
-            $this->storyId = $s->id;
-            $this->status = $s->status;
-        }
-
-        // Sync story_media via repository
-        $repo->syncMedia($this->storyId, $this->featuredMediaId, $this->featuredCaption, $this->attachedMedia);
-
-        // Sync tags via repository
-        $repo->syncTags($repo->findOrFail($this->storyId), $this->tags);
-
-        $this->dupMatches = app(DuplicateDetectionService::class)->matches(
-            $this->headline,
-            HtmlSanitizer::text($cleanHtml),
-            $this->language,
-            (int) $this->storyId,
-        );
-
-        $this->loadEnTagSuggestions();
+        $this->bodyHtml = $res['clean_html'];
+        $this->storyId = $res['story']->id;
+        $this->status = $res['story']->status;
+        $this->version = (int) $res['story']->version;
+        $this->dupMatches = $res['dup_matches'];
+        $this->enTagSuggestions = $res['en_tag_suggestions'];
 
         $this->dispatch('draft-autosaved', [
             'id' => $this->storyId,
             'time' => now()->format('g:i A'),
         ]);
-    }
-
-    private function parseEmbargo(string $input): ?string
-    {
-        try {
-            return Carbon::parse($input, 'Asia/Dhaka')->utc()->toDateTimeString();
-        } catch (\Throwable $e) {
-            return $input;
-        }
     }
 
     public function takeOver(?StoryService $stories = null): void
@@ -1043,7 +833,6 @@ class AddNews extends Component
         $s = app(StoryRepository::class)->findOrFail($this->storyId);
         $svc->transition($s, 'in_review', auth()->user());
         $this->status = 'in_review';
-
         $this->successState = 'sent';
         $this->dispatch('toast', message: 'Sent for review to the desk editor');
     }
@@ -1056,11 +845,6 @@ class AddNews extends Component
         }
     }
 
-    /**
-     * COS-76: editor sends an in_review story back to the uploader with a
-     * required comment ("Needs work") â€” transitions to changes_requested and
-     * attaches the comment as a story note.
-     */
     public function requestChanges(?RbacService $rbac = null, ?StoryService $svc = null): void
     {
         $rbac = $rbac ?? app(RbacService::class);
@@ -1112,7 +896,7 @@ class AddNews extends Component
             }
             $labels = ['headline' => 'Headline', 'brief' => 'Brief / intro', 'categoryId' => 'Category'];
             $missing = collect(array_keys($e->errors()))->map(fn ($f) => $labels[$f] ?? $f)->implode(', ');
-            $this->dispatch('toast', message: 'Publish blocked â€” required fields missing: '.$missing.'. Switch to Step 1 / Step 3 to fill them.');
+            $this->dispatch('toast', message: 'Publish blocked — required fields missing: '.$missing.'. Switch to Step 1 / Step 3 to fill them.');
 
             return;
         }
@@ -1121,7 +905,7 @@ class AddNews extends Component
         if ($this->isBackdated) {
             if (empty($this->backdatedAt)) {
                 $this->addError('backdatedAt', 'Please select a publication date and time');
-                $this->dispatch('toast', message: 'Publish blocked â€” please select a backdate publication time');
+                $this->dispatch('toast', message: 'Publish blocked — please select a backdate publication time');
 
                 return;
             }
@@ -1134,7 +918,7 @@ class AddNews extends Component
                     return;
                 }
                 $customPublishedAt = $parsed->utc();
-            } catch (\Throwable $e) {
+            } catch (\Throwable) {
                 $this->addError('backdatedAt', 'Invalid date/time format');
 
                 return;
@@ -1144,43 +928,32 @@ class AddNews extends Component
         $this->autosave($rbac, $svc);
         $s = app(StoryRepository::class)->findOrFail($this->storyId);
 
-        $dupes = app(DuplicateDetectionService::class)->matches(
-            $this->headline,
-            HtmlSanitizer::text($this->bodyHtml ?: ''),
-            $this->language,
-            (int) $this->storyId,
-        );
-        $this->dupMatches = $dupes;
-        $high = array_values(array_filter($dupes, fn ($m) => $m['level'] === DuplicateDetectionService::LEVEL_HIGH));
-        if ($high !== []) {
-            $reason = trim($this->dupOverrideReason);
-            if (mb_strlen($reason) < 5 || mb_strlen($reason) > 500) {
-                $this->dupBlocked = true;
-                $this->dispatch('toast', message: 'Similar story detected â€” a valid override reason (5â€“500 chars) is required to publish');
-
-                return;
-            }
-            app(AuditLogRepository::class)->log('publish.duplicate_override', 'Story', (int) $this->storyId, [
-                'reason' => $reason,
-                'matched' => array_map(fn ($m) => $m['public_id'], $high),
-            ]);
-        }
-        $this->dupBlocked = false;
-
         try {
-            // Wizard publish may be invoked from draft or changes_requested by an
-            // editor/admin with publish permission; run all transitions atomically.
-            $s = $svc->publishThroughWorkflow($s, auth()->user(), $customPublishedAt);
-        } catch (\Throwable $e) {
+            $result = $svc->publishWithDuplicateGuard($s, auth()->user(), $customPublishedAt, $this->dupOverrideReason);
+        } catch (HttpExceptionInterface $e) {
             $this->dispatch('toast', message: $e->getMessage());
+
+            return;
+        } catch (\Throwable $e) {
+            Log::warning('AddNews::publish failed', ['story_id' => $this->storyId, 'error' => $e->getMessage()]);
+            $this->dispatch('toast', message: 'Failed to publish story. Please try again.');
 
             return;
         }
 
-        $s->refresh();
-        $this->status = $s->status;
+        $this->dupMatches = $result['dupes'];
+        if ($result['blocked']) {
+            $this->dupBlocked = true;
+            $this->dispatch('toast', message: 'Similar story detected — a valid override reason (5–500 chars) is required to publish');
 
-        if ($s->status === 'published') {
+            return;
+        }
+
+        $this->dupBlocked = false;
+        $this->status = $result['story']->status;
+        $this->version = (int) $result['story']->version;
+
+        if ($this->status === 'published') {
             $this->successState = 'published';
             $this->dispatch('toast', message: 'Story successfully published to wire feed');
         }
@@ -1207,21 +980,9 @@ class AddNews extends Component
 
     public function listVersions(): array
     {
-        if (! $this->storyId) {
-            return [];
-        }
-        $story = app(StoryRepository::class)->findOrFail($this->storyId);
-
-        return $story->versions()
-            ->with('creator:id,name')
-            ->orderByDesc('version')
-            ->get()
-            ->map(fn ($v) => [
-                'version' => $v->version,
-                'creator' => $v->creator?->name ?? 'System',
-                'created_at' => DisplayPrefs::format($v->created_at),
-            ])
-            ->all();
+        return $this->storyId
+            ? app(StoryService::class)->listVersionHistory($this->storyId)
+            : [];
     }
 
     public function restoreVersion(int $version): void
@@ -1236,18 +997,19 @@ class AddNews extends Component
         $this->subHead = $restored->sub_head ?? '';
         $this->brief = $restored->brief ?? '';
         $this->bodyHtml = $restored->body_html ?? '';
-        $this->version = $restored->version;
+        $this->version = (int) $restored->version;
         $this->showServerHistory = false;
         $this->dispatch('quill-set-content', html: $this->bodyHtml);
         $this->dispatch('toast', message: "Restored to v{$version}");
     }
 
-    public function render()
+    public function render(): View
     {
-        $cats = Category::whereNull('parent_id')->orderBy('sort_order')->get();
-        $subs = $this->categoryId ? Category::where('parent_id', $this->categoryId)->orderBy('sort_order')->get() : collect();
-        $media = MediaAsset::where('status', 'library')->orderByDesc('created_at')->limit(24)->get();
-        $notes = $this->storyId ? StoryNote::with('user.role')->where('story_id', $this->storyId)->where('is_internal', true)->orderBy('created_at')->get() : collect();
+        $catRepo = app(CategoryRepository::class);
+        $cats = $catRepo->rootCategories();
+        $subs = $this->categoryId ? $catRepo->subcategoriesOf((int) $this->categoryId) : collect();
+        $media = app(MediaRepository::class)->libraryAssets(24);
+        $notes = $this->storyId ? app(StoryRepository::class)->internalNotes($this->storyId) : collect();
 
         return view('livewire.admin.add-news', compact('cats', 'subs', 'media', 'notes'));
     }
