@@ -3,7 +3,7 @@ import "./globals.css";
 import Analytics from "../components/Analytics";
 
 export const metadata: Metadata = {
-  title: "UNB Client Portal — Daily Star",
+  title: "UNB Wire — Client Portal",
   description: "UNB Wire client portal — live wire feed, terminal table, media packages, search",
 };
 

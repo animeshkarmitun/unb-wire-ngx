@@ -19,6 +19,7 @@
 | `DEC-007` | Canonical Domain Contracts from app-data FRD & DB Design | 2026-08-26 | Accepted |
 | `DEC-008` | Field Apps (MoJo / Photo Desk PWA) Deferred | 2026-08-26 | Accepted |
 | `DEC-020` | Package quotas, client overrides, and per-asset add-on entitlements (COS-79) | 2026-11-19 | Accepted |
+| `DEC-024` | Client FTP/SFTP delivery made dormant behind feature flag (`FEATURE_FTP_DELIVERY=false`) | 2027-01-01 | Accepted |
 
 ---
 
@@ -482,3 +483,28 @@ Following Phase 3A hardening, two structural debts remained: (1) `clients.notes`
 - Email alert channels participate in the relational `client_channels` model with consistent status enforcement and zero double-dispatches in `FanoutStory`.
 - Client activity streams live in append-only `audit_logs` with correlation IDs and actor tracking rather than mutable JSON blobs.
 - All six primary Livewire admin components operate as thin validation/RBAC/UI layers delegating persistence and business logic to tested domain services and repositories.
+
+---
+
+## `DEC-024`: Client FTP/SFTP Delivery Made Dormant Behind Feature Flag
+
+### Context
+
+Product decision (2027-01-01): UNB Wire will no longer serve news to clients over FTP/SFTP for now. Rather than performing destructive schema or code removal, FTP/SFTP delivery should remain dormant and cleanly reversible via configuration.
+
+### Decision
+
+- **Central Feature Flag:** Added `unb.features.ftp_delivery` in `config/unb.php`, backed by `FEATURE_FTP_DELIVERY` (default `false`).
+- **Preserve Infrastructure:** Existing `client_channels` (`type = 'ftp'`), `PushFtpDelivery`, `FtpDiskFactory`, `EncryptFtpCredentials`, and historical `deliveries` rows remain intact.
+- **Pipeline Suppression:** `FanoutStory::handle()` and `FanoutStory::sendKillNotices()` skip FTP channels before inserting `deliveries` rows when `unb.features.ftp_delivery` is `false`.
+- **API & UI Gating:**
+  - `/api/v1/portal/context` exposes `features.ftp_delivery`.
+  - `/api/v1/portal/ftp*` returns `404` when disabled.
+  - Admin sidebar (`Client FTP`), `/admin/clients` (table icon, drawer section, FTP manager toggle, wizard option), `/admin/delivery-settings` (Auto-push FTP/SFTP card), and `/admin/distribution` (`ftp` filter option) hide FTP surfaces and guard FTP Livewire actions when disabled.
+  - Customer portal hides FTP navigation links on `/` and shows a clean unavailable card on `/ftp` without issuing failing `/api/v1/portal/ftp` calls.
+
+### Consequences
+
+- No new FTP deliveries or FTP error rows are generated while the feature is dormant.
+- API, webhook, and email alert channels continue unaffected.
+- Re-enabling FTP later requires setting `FEATURE_FTP_DELIVERY=true` and clearing config cache.

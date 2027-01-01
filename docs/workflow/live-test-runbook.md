@@ -36,3 +36,9 @@ Completed 2026-11-18 (COS-80/COS-76/COS-75/COS-63 session):
 - COS-63: language-aware RBAC live (tanvir bn 200/en 403; enamul en 200/bn 403; ruma both 200)
 - CI flake noted: FtpConnectionTest connection-failure (Mockery count, pre-existing)
 
+
+Completed 2027-01-01 (Dormant FTP + Comprehensive Admin & Portal Browser QA):
+- Dormant FTP (DEC-024): FEATURE_FTP_DELIVERY=false default across config, FanoutStory, PortalFtpController (404), Admin sidebar/clients/delivery-settings/distribution, and Portal / & /ftp.
+- Browser QA on local stack (Laravel :8001 + Next.js portal :3000): fixed /admin/add-news 500 (Package::$code), 68 mojibake sequences in clients-manager.blade.php, CSP fonts.bunny.net, human validation labels, StoryView immediate note refresh + Photo:/arrow dedupe, Preferences link, Field apps contrast, AP photo Escape + wrap, distribution select wrap, AI settings bottom padding, /ftp button contrast, mobile 390x844 overflow, downloadPhotoZip public_id 404, logout abort/modal, expired-plan 0/0 UI, hardcoded Daily Star labels, and double select arrows.
+- Full report: docs/audits/2027-01-01-browser-qa-and-ux-audit.md
+

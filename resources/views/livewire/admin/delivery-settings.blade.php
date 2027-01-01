@@ -54,6 +54,7 @@
     </div>
 
     <div class="max-w-[880px]">
+        @if(config('unb.features.ftp_delivery'))
         {{-- ============ 1. AUTO-PUSH (FTP / SFTP) ============ --}}
         <section class="card">
             <div class="card-head">
@@ -221,6 +222,7 @@
                 </button>
             </div>
         </section>
+        @endif
 
         {{-- ============ 2. API ACCESS ============ --}}
         <section class="card">
@@ -252,7 +254,7 @@
                     </label>
                     <div class="key-row">
                         <input class="inp mono" id="apiKey" value="{{ $isKeyRevealed ? $rawApiKey : $maskedApiKey }}" readonly>
-                        <button type="button" class="btn ghost sm" id="revealKey" wire:click="toggleRevealKey">
+                        <button type="button" class="btn ghost sm" id="revealKey" wire:click="toggleRevealKey" @disabled(!$rawApiKey && !$isKeyRevealed) title="{{ $rawApiKey ? 'Toggle newly issued key visibility' : 'API keys are hashed and shown only once upon generation' }}">
                             {{ $isKeyRevealed ? 'Hide' : 'Reveal' }}
                         </button>
                         <button type="button" class="btn ghost sm" id="copyKey" @click="copyValue('apiKey', $el)">Copy</button>

@@ -39,6 +39,7 @@ class PortalFtpTest extends TestCase
     {
         parent::setUp();
         $this->seed(RoleSeeder::class);
+        config(['unb.features.ftp_delivery' => true]);
 
         $this->client = Client::factory()->create(['name' => 'The Daily Star', 'status' => 'active']);
         $this->adminUser = ClientUser::factory()->create([

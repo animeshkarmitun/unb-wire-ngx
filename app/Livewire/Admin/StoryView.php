@@ -154,6 +154,7 @@ class StoryView extends Component
 
         app(NoteService::class)->add($this->story, auth()->user(), $this->newNote, 'note');
 
+        $this->story = app(StoryRepository::class)->findWithAllRelations($this->story->id);
         $this->newNote = '';
         $this->dispatch('toast', message: 'Internal note recorded in thread.');
     }

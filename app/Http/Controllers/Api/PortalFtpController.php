@@ -33,6 +33,7 @@ class PortalFtpController extends Controller
 
     public function show(Request $request): JsonResponse
     {
+        $this->ensureFeatureEnabled();
         $user = $request->attributes->get('clientUser');
         $this->authorizeManager($user);
 
@@ -46,6 +47,7 @@ class PortalFtpController extends Controller
 
     public function update(Request $request, FtpDiskFactory $factory): JsonResponse
     {
+        $this->ensureFeatureEnabled();
         $user = $request->attributes->get('clientUser');
         $this->authorizeManager($user);
 
@@ -104,6 +106,7 @@ class PortalFtpController extends Controller
 
     public function test(Request $request, FtpDiskFactory $factory): JsonResponse
     {
+        $this->ensureFeatureEnabled();
         $user = $request->attributes->get('clientUser');
         $this->authorizeManager($user);
 
@@ -179,6 +182,7 @@ class PortalFtpController extends Controller
 
     public function destroy(Request $request): JsonResponse
     {
+        $this->ensureFeatureEnabled();
         $user = $request->attributes->get('clientUser');
         $this->authorizeManager($user);
 
@@ -214,6 +218,7 @@ class PortalFtpController extends Controller
 
     private function setStatus(Request $request, string $status): JsonResponse
     {
+        $this->ensureFeatureEnabled();
         $user = $request->attributes->get('clientUser');
         $this->authorizeManager($user);
 
@@ -249,6 +254,11 @@ class PortalFtpController extends Controller
             'channel' => $this->present($channel),
             'message' => 'FTP channel '.$action,
         ]);
+    }
+
+    private function ensureFeatureEnabled(): void
+    {
+        abort_unless((bool) config('unb.features.ftp_delivery', false), 404, 'FTP delivery is currently unavailable.');
     }
 
     private function ftpChannel(int $clientId): ?ClientChannel

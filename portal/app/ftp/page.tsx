@@ -39,6 +39,7 @@ const FTP_EVENTS = new Set(["story.ftp_failed", "story.ftp_paused", "story.ftp_r
 export default function FtpPage() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [channel, setChannel] = useState<FtpChannel | null>(null);
+  const [featureEnabled, setFeatureEnabled] = useState<boolean>(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -91,11 +92,20 @@ export default function FtpPage() {
   useEffect(() => {
     (async () => {
       try {
+        const ctx = await portalFetch<{ features?: { ftp_delivery?: boolean } }>("/api/v1/portal/context");
+        if (!ctx?.features?.ftp_delivery) {
+          setFeatureEnabled(false);
+          return;
+        }
         const prof = await portalFetch<Profile>("/api/v1/portal/profile");
         setProfile(prof);
         await loadChannel();
       } catch (err: any) {
-        setError(err?.body?.message || "Failed to load FTP settings");
+        if (err?.status === 404) {
+          setFeatureEnabled(false);
+        } else {
+          setError(err?.body?.message || "Failed to load FTP settings");
+        }
       } finally {
         setLoading(false);
       }
@@ -210,6 +220,39 @@ export default function FtpPage() {
     return (
       <div className="min-h-screen bg-[#faf9f6] flex items-center justify-center">
         <p className="text-sm text-[#7c7f8c]">Loading FTP settings…</p>
+      </div>
+    );
+  }
+
+  if (!featureEnabled) {
+    return (
+      <div className="min-h-screen bg-[#faf9f6]">
+        <header className="sticky top-1 z-20 bg-white/95 backdrop-blur border-b border-[#eceae5] px-6 lg:px-10 py-3 flex items-center gap-4">
+          <Link href="/" className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-lg bg-[#e5484d] text-white font-bold flex items-center justify-center font-serif">U</div>
+            <div className="font-serif font-bold text-base leading-none">UNB Wire</div>
+          </Link>
+          <Link href="/" className="ml-auto text-xs font-semibold text-[#4b4e5c] hover:text-[#16204a]">
+            ← Back to wire feed
+          </Link>
+        </header>
+        <main className="max-w-[560px] mx-auto px-6 py-16">
+          <div className="bg-white border border-[#eceae5] rounded-2xl p-8 text-center shadow-sm">
+            <h1 className="font-serif text-xl font-bold text-[#16204a] mb-3">
+              FTP delivery is currently unavailable
+            </h1>
+            <p className="text-sm text-[#7c7f8c] mb-6">
+              News delivery via FTP/SFTP is currently turned off. Please use the live wire feed,
+              REST API, webhooks, or email alerts to receive stories and media.
+            </p>
+            <Link
+              href="/"
+              className="inline-flex items-center justify-center px-4 py-2 rounded-lg bg-[#16204a] text-white text-sm font-semibold hover:bg-[#1f2d63] transition-colors"
+            >
+              Back to wire feed
+            </Link>
+          </div>
+        </main>
       </div>
     );
   }

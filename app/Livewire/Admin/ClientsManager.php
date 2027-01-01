@@ -118,6 +118,15 @@ class ClientsManager extends Component
 
     public string $portalInviteEmail = '';
 
+    protected array $validationAttributes = [
+        'wName' => 'organisation name',
+        'wEmail' => 'contact email',
+        'portalInviteName' => 'name',
+        'portalInviteEmail' => 'email',
+        'overrideStoriesQuota' => 'stories quota',
+        'overrideMediaQuota' => 'media quota',
+    ];
+
     public string $portalInviteRoleId = '';
 
     // ─── Filter Lifecycle ───────────────────────────────────────────
@@ -349,6 +358,11 @@ class ClientsManager extends Component
     public function toggleChannel(string $type, RbacService $rbac): void
     {
         $rbac->assertCan(auth()->user(), 'clients', 'edit');
+        if ($type === 'ftp' && ! config('unb.features.ftp_delivery', false)) {
+            $this->dispatch('toast', message: 'FTP delivery is currently unavailable');
+
+            return;
+        }
         $client = $this->selectedClient(['clientChannels']);
         if (! $client) {
             return;
@@ -407,6 +421,11 @@ class ClientsManager extends Component
     public function testFtpConnection(RbacService $rbac): void
     {
         $rbac->assertCan(auth()->user(), 'clients', 'edit');
+        if (! config('unb.features.ftp_delivery', false)) {
+            $this->dispatch('toast', message: 'FTP delivery is currently unavailable');
+
+            return;
+        }
         $client = $this->selectedClient(['clientChannels']);
         if (! $client) {
             return;
@@ -419,6 +438,11 @@ class ClientsManager extends Component
     public function saveFtpCredentials(RbacService $rbac): void
     {
         $rbac->assertCan(auth()->user(), 'clients', 'edit');
+        if (! config('unb.features.ftp_delivery', false)) {
+            $this->dispatch('toast', message: 'FTP delivery is currently unavailable');
+
+            return;
+        }
         $client = $this->selectedClient(['clientChannels']);
         if (! $client) {
             return;
@@ -758,6 +782,11 @@ class ClientsManager extends Component
     public function toggleDeliveryManager(int $userId, PortalAccountService $svc): void
     {
         app(RbacService::class)->assertCan(auth()->user(), 'clients', 'edit');
+        if (! config('unb.features.ftp_delivery', false)) {
+            $this->dispatch('toast', message: 'FTP delivery is currently unavailable');
+
+            return;
+        }
 
         $user = $svc->toggleDeliveryManager($svc->findUserOrFail($userId));
 

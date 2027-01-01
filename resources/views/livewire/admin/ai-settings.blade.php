@@ -1,4 +1,4 @@
-<div class="ai-settings-scope">
+<div class="ai-settings-scope pb-24">
     {{-- Breadcrumb --}}
     <div class="breadcrumb text-[12.5px] text-muted-2 mb-3">
         <a href="{{ route('dashboard') }}" class="text-muted hover:text-navy-800">Home</a> &nbsp;/&nbsp; Settings &nbsp;/&nbsp; AI settings

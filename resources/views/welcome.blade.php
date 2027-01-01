@@ -91,7 +91,7 @@
         <div class="bg-white border border-[#eceae5] rounded-2xl p-6">
             <div class="w-10 h-10 rounded-xl bg-[#e5f6ec] border border-[#d4efdf] flex items-center justify-center text-[#16a34a]">⬢</div>
             <h3 class="mt-4 font-semibold" style="font-family:'Fraunces',serif">Instant Distribution</h3>
-            <p class="mt-1 text-sm text-[#7c7f8c] leading-relaxed">At-least-once fan-out to FTP, API, and portal with package-based entitlements.</p>
+            <p class="mt-1 text-sm text-[#7c7f8c] leading-relaxed">At-least-once fan-out to API, webhooks, email alerts, and portal with package-based entitlements.</p>
         </div>
         <div class="bg-white border border-[#eceae5] rounded-2xl p-6">
             <div class="w-10 h-10 rounded-xl bg-[#fdf3e0] border border-[#fae3cf] flex items-center justify-center text-[#b7791f]">⬣</div>

@@ -28,6 +28,7 @@ class FtpConnectionTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        config(['unb.features.ftp_delivery' => true]);
 
         $this->seed(DatabaseSeeder::class);
         $this->admin = User::where('email', 'admin@unbnews.org')->firstOrFail();

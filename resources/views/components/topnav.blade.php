@@ -62,7 +62,7 @@
                     <x-lucide-user class="w-[15px] h-[15px] shrink-0 text-[#4b4e5c]" stroke-width="1.8" />
                     My profile
                 </a>
-                <a href="#" class="flex gap-2.5 items-center px-[11px] py-[9px] rounded-lg text-[13px] text-ink hover:bg-paper">
+                <a href="{{ route('admin.preferences') }}" class="flex gap-2.5 items-center px-[11px] py-[9px] rounded-lg text-[13px] text-ink hover:bg-paper">
                     <x-lucide-settings class="w-[15px] h-[15px] shrink-0 text-[#4b4e5c]" stroke-width="1.8" />
                     Preferences
                 </a>
