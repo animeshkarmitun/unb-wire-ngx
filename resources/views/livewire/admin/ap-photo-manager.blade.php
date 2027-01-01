@@ -72,7 +72,7 @@
     </div>
 
     {{-- Category Chips --}}
-    <div class="cat-chips" id="catChips">
+    <div class="cat-chips flex-wrap" id="catChips">
       @foreach($categories as $catKey => $catLabel)
         <button
           type="button"
@@ -167,7 +167,7 @@
       $selDate = $selected->captured_at ? $selected->captured_at->format('M j, Y') : $selected->created_at->format('M j, Y');
       $selDim = ($selected->width && $selected->height) ? ($selected->width . ' × ' . $selected->height) : ($selected->derivatives['dim'] ?? '3000 × 2000');
     @endphp
-    <div class="lb-overlay open" id="lbOverlay" wire:click.self="closeLightbox">
+    <div class="lb-overlay open" id="lbOverlay" wire:click.self="closeLightbox" x-data @keydown.escape.window="$wire.closeLightbox()">
       <div class="lb-modal">
         <div class="lb-img {{ $selGrad }}" id="lbImg">
           <button type="button" class="lb-close" id="lbClose" wire:click="closeLightbox" title="Close" aria-label="Close photo preview">✕</button>

@@ -25,7 +25,11 @@
         <div class="side-section-title text-[10.5px] tracking-[0.14em] uppercase text-navy-label font-semibold mb-2.5 pl-2.5">Overview</div>
         <x-nav-item-admin href="{{ route('dashboard') }}" icon="layout-dashboard" :active="request()->routeIs('dashboard')">Dashboard</x-nav-item-admin>
         @if($sideCan('stories') || $sideCan('stories_bn'))
-            <x-nav-item-admin href="{{ route('admin.news', ['language' => 'en', 'status' => 'in_review']) }}" icon="pen-line" :badge="\App\Models\Story::where('status', 'in_review')->count() ?: 4" badge-variant="red">Content pipeline</x-nav-item-admin>
+            @php
+                $pipelineLang = $sideCan('stories') ? 'en' : 'bn';
+                $inReviewCount = \App\Models\Story::where('status', 'in_review')->count();
+            @endphp
+            <x-nav-item-admin href="{{ route('admin.news', ['language' => $pipelineLang, 'status' => 'in_review']) }}" icon="pen-line" :badge="$inReviewCount > 0 ? $inReviewCount : null" badge-variant="red">Content pipeline</x-nav-item-admin>
         @endif
         @if($sideCan('clients'))
             <x-nav-item-admin href="{{ route('admin.clients') }}" icon="users" :active="request()->routeIs('admin.clients')">Clients</x-nav-item-admin>
@@ -41,19 +45,21 @@
         @if($sideCan('stories_bn'))
             <x-nav-item-admin href="{{ route('admin.news', 'bn') }}" icon="book-open" :active="request()->routeIs('admin.news') && request()->route('language')==='bn'">Bangla News</x-nav-item-admin>
         @endif
-        <x-nav-item-admin href="{{ route('admin.photos') }}" icon="camera" :active="request()->routeIs('admin.photos')">UNB Photos</x-nav-item-admin>
-        <x-nav-item-admin href="{{ route('admin.ap-photos') }}" icon="image" :active="request()->routeIs('admin.ap-photos')">AP Photo Manager</x-nav-item-admin>
+        @if($sideCan('media'))
+            <x-nav-item-admin href="{{ route('admin.photos') }}" icon="camera" :active="request()->routeIs('admin.photos')">UNB Photos</x-nav-item-admin>
+            <x-nav-item-admin href="{{ route('admin.ap-photos') }}" icon="image" :active="request()->routeIs('admin.ap-photos')">AP Photo Manager</x-nav-item-admin>
+        @endif
     </nav>
 
     {{-- Field apps (deferred — DEC-008; shown as disabled placeholders) --}}
     <nav>
         <div class="side-section-title text-[10.5px] tracking-[0.14em] uppercase text-navy-label font-semibold mb-2.5 pl-2.5">Field apps</div>
-        <span class="side-item relative flex items-center gap-3 px-2.5 py-[9px] mb-[3px] rounded-[9px] text-sm cursor-not-allowed opacity-50" title="Coming soon">
+        <span class="side-item relative flex items-center gap-3 px-2.5 py-[9px] mb-[3px] rounded-[9px] text-sm text-navy-text cursor-not-allowed opacity-60" title="Coming soon">
             <x-dynamic-component component="lucide-smartphone" class="w-[19px] h-[19px] shrink-0 stroke-current" stroke-width="1.8" />
             <span class="side-nav-text truncate">MoJo desk</span>
             <span class="ml-auto min-w-5 h-5 px-1.5 rounded-full text-[11.5px] font-semibold inline-flex items-center justify-center bg-white/10 text-navy-text">soon</span>
         </span>
-        <span class="side-item relative flex items-center gap-3 px-2.5 py-[9px] mb-[3px] rounded-[9px] text-sm cursor-not-allowed opacity-50" title="Coming soon">
+        <span class="side-item relative flex items-center gap-3 px-2.5 py-[9px] mb-[3px] rounded-[9px] text-sm text-navy-text cursor-not-allowed opacity-60" title="Coming soon">
             <x-dynamic-component component="lucide-camera" class="w-[19px] h-[19px] shrink-0 stroke-current" stroke-width="1.8" />
             <span class="side-nav-text truncate">Photo desk</span>
             <span class="ml-auto min-w-5 h-5 px-1.5 rounded-full text-[11.5px] font-semibold inline-flex items-center justify-center bg-white/10 text-navy-text">soon</span>
@@ -66,7 +72,7 @@
         @if($sideCan('distribution'))
             <x-nav-item-admin href="{{ route('admin.distribution') }}" icon="activity" :active="request()->routeIs('admin.distribution')">Distribution log</x-nav-item-admin>
         @endif
-        @if($sideCan('clients'))
+        @if($sideCan('clients') && config('unb.features.ftp_delivery'))
             <x-nav-item-admin href="{{ route('admin.clients') }}" icon="monitor" badge="3" badge-variant="green">Client FTP</x-nav-item-admin>
         @endif
         @if($sideCan('packages'))

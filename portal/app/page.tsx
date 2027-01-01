@@ -50,6 +50,7 @@ const ADMIN_URL =
 export default function ClientPortal() {
   // ===== Master State =====
   const [clientInfo, setClientInfo] = useState<any>(null);
+  const [ftpDeliveryEnabled, setFtpDeliveryEnabled] = useState<boolean>(false);
   const [authChecking, setAuthChecking] = useState<boolean>(true);
   const [unreadNotifCount, setUnreadNotifCount] = useState<number>(0);
   const [showLogin, setShowLogin] = useState<boolean>(false);
@@ -196,6 +197,7 @@ export default function ClientPortal() {
           if (ctxData?.client) {
             setClientInfo(ctxData.client);
           }
+          setFtpDeliveryEnabled(Boolean(ctxData?.features?.ftp_delivery));
         }
       } catch (e) {}
 
@@ -269,6 +271,7 @@ export default function ClientPortal() {
 
       const data = await res.json();
       if (data && data.client) {
+        setFtpDeliveryEnabled(Boolean(data?.features?.ftp_delivery));
         await handleLoginSuccess(gateApiKey, data.client, 'apikey');
       } else {
         throw new Error('Invalid response from server');
@@ -292,8 +295,10 @@ export default function ClientPortal() {
       })
       .then(res => res.ok ? res.json() : null)
       .then(data => {
-        if (data?.client) setClientInfo(data.client);
-        else clearPortalToken();
+        if (data?.client) {
+          setClientInfo(data.client);
+          setFtpDeliveryEnabled(Boolean(data?.features?.ftp_delivery));
+        } else clearPortalToken();
       })
       .catch(() => {})
       .finally(() => {
@@ -314,8 +319,10 @@ export default function ClientPortal() {
       })
       .then(res => res.ok ? res.json() : null)
       .then(data => {
-        if (data?.client) setClientInfo(data.client);
-        else clearApiKey();
+        if (data?.client) {
+          setClientInfo(data.client);
+          setFtpDeliveryEnabled(Boolean(data?.features?.ftp_delivery));
+        } else clearApiKey();
       })
       .catch(() => {})
       .finally(() => {
@@ -656,11 +663,18 @@ export default function ClientPortal() {
   const downloadPhotoZip = async (s: WireStory, key: string) => {
     flash(key, "Downloading…");
     try {
-      for (let i = 0; i < s.caps.length; i++) {
-        await downloadMedia(typeof s.id === "number" ? s.id + i : i, "original");
+      const items = s.media ?? [];
+      if (items.length === 0) {
+        flash(key, "No photos");
+        return;
+      }
+      for (const m of items) {
+        if (m.public_id) {
+          await downloadMedia(m.public_id, "original");
+        }
       }
       flash(key, "Saved");
-    } catch (e) {
+    } catch {
       flash(key, "Failed");
     }
   };
@@ -856,7 +870,7 @@ export default function ClientPortal() {
                     <span className="user-meta">
                       <span className="user-name">{clientInfo.userName || clientInfo.name}</span>
                       <span className="user-role">
-                        <b>■</b> {clientInfo.tier} subscriber
+                        <b>■</b> {clientInfo.tier ? `${clientInfo.tier} subscriber` : "No active plan"}
                       </span>
                     </span>
                     <svg
@@ -873,22 +887,27 @@ export default function ClientPortal() {
                   <div className={`drop ${userDropOpen ? "open" : ""}`} id="userDrop">
                     <div className="drop-account">
                       <div className="drop-tier">
-                        ★ {clientInfo.tier} · renews {clientInfo.renews_at}
+                        {clientInfo.tier
+                          ? `★ ${clientInfo.tier}${clientInfo.renews_at ? ` · renews ${clientInfo.renews_at}` : ""}`
+                          : "No active subscription"}
                       </div>
                       <div className="drop-quota">
                         <span>Wire</span>
                         <div className="dq-bar">
                           <span
                             style={{
-                              width: `${(
-                                (clientInfo.stories_used / clientInfo.stories_quota) *
-                                100
-                              ).toFixed(0)}%`,
+                              width: `${
+                                clientInfo.stories_quota > 0
+                                  ? Math.min(100, (clientInfo.stories_used / clientInfo.stories_quota) * 100).toFixed(0)
+                                  : 0
+                              }%`,
                             }}
                           />
                         </div>
                         <b>
-                          {clientInfo.stories_used}/{clientInfo.stories_quota}
+                          {clientInfo.stories_quota > 0
+                            ? `${clientInfo.stories_used}/${clientInfo.stories_quota}`
+                            : `${clientInfo.stories_used}/—`}
                         </b>
                       </div>
                       <div className="drop-quota">
@@ -898,15 +917,18 @@ export default function ClientPortal() {
                             className="warm"
                             id="dqMediaFill"
                             style={{
-                              width: `${(
-                                ((clientInfo.media_quota - mediaQuota) / clientInfo.media_quota) *
-                                100
-                              ).toFixed(0)}%`,
+                              width: `${
+                                clientInfo.media_quota > 0
+                                  ? Math.min(100, (Math.max(0, clientInfo.media_quota - mediaQuota) / clientInfo.media_quota) * 100).toFixed(0)
+                                  : 0
+                              }%`,
                             }}
                           />
                         </div>
                         <b id="dqMedia">
-                          {clientInfo.media_quota - mediaQuota}/{clientInfo.media_quota}
+                          {clientInfo.media_quota > 0
+                            ? `${Math.max(0, clientInfo.media_quota - mediaQuota)}/${clientInfo.media_quota}`
+                            : `${Math.max(0, clientInfo.media_quota - mediaQuota)}/—`}
                         </b>
                       </div>
                     </div>
@@ -952,6 +974,7 @@ export default function ClientPortal() {
                       </svg>
                       My Account
                     </a>
+                    {ftpDeliveryEnabled && (
                     <a className="drop-item" href="/ftp">
                       <svg
                         viewBox="0 0 24 24"
@@ -966,6 +989,7 @@ export default function ClientPortal() {
                       </svg>
                       FTP delivery
                     </a>
+                    )}
                     <a className="drop-item" href="#downloads">
                       <svg
                         viewBox="0 0 24 24"
@@ -996,21 +1020,23 @@ export default function ClientPortal() {
                     <button
                       className="drop-item"
                       style={{ width: "100%", textAlign: "left", background: "none", border: "none", cursor: "pointer", padding: "8px 12px", display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", color: "inherit" }}
-                      onClick={() => {
+                      onClick={async () => {
                         const portalToken = getPortalToken();
                         if (portalToken) {
                           const base = process.env.NEXT_PUBLIC_LARAVEL_URL ?? "http://localhost:8000";
-                          fetch(`${base}/api/v1/portal/logout`, {
-                            method: 'POST',
-                            headers: { 'Authorization': `Bearer ${portalToken}`, 'Accept': 'application/json' }
-                          }).catch(() => {});
+                          try {
+                            await fetch(`${base}/api/v1/portal/logout`, {
+                              method: 'POST',
+                              headers: { 'Authorization': `Bearer ${portalToken}`, 'Accept': 'application/json' }
+                            });
+                          } catch {}
                         }
                         clearPortalToken();
                         clearApiKey();
                         setClientInfo(null);
                         setStories([]);
                         setUserDropOpen(false);
-                        setShowLogin(true);
+                        setShowLogin(false);
                       }}
                     >
                       <svg
@@ -1029,11 +1055,7 @@ export default function ClientPortal() {
                     </button>
                   </div>
                 </>
-              ) : (
-                <button className="admin-chip cursor-pointer" onClick={() => setShowLogin(true)}>
-                  Login
-                </button>
-              )}
+              ) : null}
             </div>
           </div>
         </div>
@@ -1212,12 +1234,21 @@ export default function ClientPortal() {
         <aside>
           {(() => {
             const info = clientInfo || CLIENT_INFO;
+            const hasActivePlan = Boolean(info.tier);
+            const storyLimit = Number(info.stories_quota || 0);
+            const storyUsed = Number(info.stories_used || 0);
+            const mediaLimit = Number(info.media_quota || 0);
+            const mediaUsed = Math.max(0, mediaLimit - mediaQuota);
+            const storyPct = storyLimit > 0 ? Math.min(100, (storyUsed / storyLimit) * 100) : 0;
+            const mediaPct = mediaLimit > 0 ? Math.min(100, (mediaUsed / mediaLimit) * 100) : 0;
             return (
               <div className="rail-card">
-                <span className="sub-tier">★ {info.tier}</span>
+                <span className="sub-tier">{hasActivePlan ? `★ ${info.tier}` : "No active plan"}</span>
                 <div className="sub-name">{info.name}</div>
                 <div className="sub-renew">
-                  Renews {info.renews_at} · English wire + media pack
+                  {hasActivePlan
+                    ? `Renews ${info.renews_at || "—"}`
+                    : "Subscription expired or inactive — contact UNB sales"}
                 </div>
                 {clientInfo && (
                   <>
@@ -1225,17 +1256,14 @@ export default function ClientPortal() {
                       <div className="quota-label">
                         <span>Wire downloads</span>
                         <b>
-                          {info.stories_used} / {info.stories_quota}
+                          {storyLimit > 0 ? `${storyUsed} / ${storyLimit}` : `${storyUsed} / —`}
                         </b>
                       </div>
                       <div className="quota-bar">
                         <span
                           className="quota-fill"
                           style={{
-                            width: `${(
-                              (info.stories_used / info.stories_quota) *
-                              100
-                            ).toFixed(1)}%`,
+                            width: `${storyPct.toFixed(1)}%`,
                           }}
                         />
                       </div>
@@ -1244,7 +1272,7 @@ export default function ClientPortal() {
                       <div className="quota-label">
                         <span>Media downloads</span>
                         <b id="mediaQuotaLabel">
-                          {info.media_quota - mediaQuota} / {info.media_quota}
+                          {mediaLimit > 0 ? `${mediaUsed} / ${mediaLimit}` : `${mediaUsed} / —`}
                         </b>
                       </div>
                       <div className="quota-bar">
@@ -1252,16 +1280,14 @@ export default function ClientPortal() {
                           className="quota-fill warm"
                           id="mediaQuotaFill"
                           style={{
-                            width: `${(
-                              ((info.media_quota - mediaQuota) / info.media_quota) *
-                              100
-                            ).toFixed(1)}%`,
+                            width: `${mediaPct.toFixed(1)}%`,
                           }}
                         />
                       </div>
                     </div>
                   </>
                 )}
+                {ftpDeliveryEnabled && (
                 <a
                   className="drop-item"
                   href="/ftp"
@@ -1279,6 +1305,7 @@ export default function ClientPortal() {
                   </svg>
                   Delivery settings (FTP) →
                 </a>
+                )}
               </div>
             );
           })()}
@@ -1321,7 +1348,7 @@ export default function ClientPortal() {
                   checked={filterExclusive}
                   onChange={(e) => setFilterExclusive(e.target.checked)}
                 />
-                Exclusive to Daily Star only
+                Exclusive to {clientInfo?.name || "your desk"} only
               </label>
             </div>
             <button
@@ -1333,6 +1360,9 @@ export default function ClientPortal() {
                 setFilterMedia("all");
                 setFilterExclusive(false);
                 setSelectedCat("All");
+                setSearchQuery("");
+                setSortOrder("new");
+                setCurrentPage(1);
               }}
             >
               Clear all filters
@@ -1700,13 +1730,6 @@ export default function ClientPortal() {
                 Clear selection
               </button>
             </div>
-
-            {/* Empty State */}
-            {filteredStories.length === 0 ? (
-              <div className="feed-empty">
-                No stories match — try a different keyword, tag, or caption search.
-              </div>
-            ) : null}
 
             {/* VIEW 1: CARDS VIEW */}
             {wireView === "cards" && filteredStories.length > 0 ? (
@@ -2677,12 +2700,16 @@ export default function ClientPortal() {
                 </svg>
                 <p className="text-sm font-medium text-[#16204a]">No stories found matching your criteria</p>
                 <p className="text-xs text-[#7c7f8c] mt-1">Try searching for other keywords or clear category filters.</p>
-                {(searchQuery || selectedCat !== "All") && (
+                {(searchQuery || selectedCat !== "All" || filterDate !== "all" || filterMedia !== "all" || filterExclusive || sortOrder !== "new") && (
                   <button
                     type="button"
                     onClick={() => {
                       setSearchQuery("");
                       setSelectedCat("All");
+                      setFilterDate("all");
+                      setFilterMedia("all");
+                      setFilterExclusive(false);
+                      setSortOrder("new");
                       setCurrentPage(1);
                     }}
                     className="mt-4 px-4 py-2 rounded-xl bg-[#16204a] text-white text-xs font-semibold hover:bg-[#202c65] transition-all cursor-pointer shadow-sm"

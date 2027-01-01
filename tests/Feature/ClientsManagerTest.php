@@ -28,6 +28,7 @@ class ClientsManagerTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        config(['unb.features.ftp_delivery' => true]);
         $this->seed(RoleSeeder::class);
         $this->seed(PackageSeeder::class);
         $this->seed(ClientSeeder::class);

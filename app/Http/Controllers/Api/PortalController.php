@@ -138,6 +138,9 @@ class PortalController extends Controller
                 'media_used' => $usage['media_used'],
             ],
             'saved_searches' => $notes['saved_searches'] ?? [],
+            'features' => [
+                'ftp_delivery' => (bool) config('unb.features.ftp_delivery', false),
+            ],
         ]);
     }
 

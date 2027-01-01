@@ -41,7 +41,7 @@ class SecurityHeaders
                 "script-src 'self' 'nonce-{$nonce}' 'unsafe-eval' https://cdn.jsdelivr.net",
                 "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://fonts.bunny.net https://cdn.jsdelivr.net",
                 "img-src 'self' data: blob:",
-                "font-src 'self' data: https://fonts.gstatic.com",
+                "font-src 'self' data: https://fonts.gstatic.com https://fonts.bunny.net",
                 "connect-src 'self' ws: wss:",
             ]));
         } else {

@@ -203,7 +203,7 @@
                 <line x1="19" y1="12" x2="5" y2="12"></line>
                 <polyline points="12 19 5 12 12 5"></polyline>
             </svg>
-            <span>{{ $story->language === 'bn' ? '← বাংলা সংবাদ' : '← English news' }}</span>
+            <span>{{ $story->language === 'bn' ? 'বাংলা সংবাদ' : 'English news' }}</span>
         </a>
 
         <div class="live-clock-badge">
@@ -386,7 +386,11 @@
             </div>
             <div class="story-featured-caption">
                 {{ $feat?->pivot?->caption_override ?: ($feat?->caption ?: ($story->brief ?: 'UNB wire photo coverage and news dispatch.')) }}
-                <strong>— Photo: {{ $feat?->credit_line ?: 'UNB' }}</strong>
+                @php
+                    $rawCredit = trim((string) ($feat?->credit_line ?: 'UNB'));
+                    $cleanCredit = preg_replace('/^photo:\s*/i', '', $rawCredit) ?: 'UNB';
+                @endphp
+                <strong>— Photo: {{ $cleanCredit }}</strong>
             </div>
 
             {{-- Article Body Content --}}

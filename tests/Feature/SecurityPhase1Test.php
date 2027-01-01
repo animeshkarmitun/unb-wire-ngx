@@ -254,6 +254,7 @@ class SecurityPhase1Test extends TestCase
 
     public function test_ssrf_guards_block_internal_hosts_and_metadata_endpoints(): void
     {
+        config(['unb.features.ftp_delivery' => true]);
         $client = Client::factory()->create(['status' => 'active']);
         $adminPortalUser = ClientUser::factory()->create([
             'client_id' => $client->id,

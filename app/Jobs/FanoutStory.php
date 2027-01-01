@@ -171,6 +171,10 @@ class FanoutStory implements ShouldQueue
             $ent = $clientEntitlements[$client->id] ?? null;
 
             foreach ($client->clientChannels as $ch) {
+                if ($ch->type === 'ftp' && ! config('unb.features.ftp_delivery', false)) {
+                    continue;
+                }
+
                 $key = hash('sha256', $story->id.'-'.$ch->id.'-'.$story->version);
                 $payloadHash = hash('sha256', $story->body_text ?? '');
 
@@ -260,6 +264,9 @@ class FanoutStory implements ShouldQueue
         foreach ($recipients as $r) {
             $ch = $channels->get($r->channel_id);
             if (! $ch) {
+                continue;
+            }
+            if ($ch->type === 'ftp' && ! config('unb.features.ftp_delivery', false)) {
                 continue;
             }
 

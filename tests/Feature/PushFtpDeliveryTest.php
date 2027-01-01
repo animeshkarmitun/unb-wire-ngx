@@ -28,6 +28,7 @@ class PushFtpDeliveryTest extends TestCase
 
     public function test_fanout_dispatches_push_ftp_delivery()
     {
+        config(['unb.features.ftp_delivery' => true]);
         Queue::fake();
 
         $client = Client::factory()->create(['status' => 'active']);

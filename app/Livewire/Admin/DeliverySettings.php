@@ -164,6 +164,11 @@ class DeliverySettings extends Component
     public function togglePushMaster(): void
     {
         app(RbacService::class)->assertCan(auth()->user(), 'distribution', 'edit');
+        if (! config('unb.features.ftp_delivery', false)) {
+            $this->dispatch('toast', message: 'FTP delivery is currently unavailable');
+
+            return;
+        }
 
         $this->pushMaster = ! $this->pushMaster;
 
@@ -179,6 +184,11 @@ class DeliverySettings extends Component
     public function testConnection(): void
     {
         app(RbacService::class)->assertCan(auth()->user(), 'distribution', 'edit');
+        if (! config('unb.features.ftp_delivery', false)) {
+            $this->dispatch('toast', message: 'FTP delivery is currently unavailable');
+
+            return;
+        }
 
         if (! $this->selectedClientId) {
             return;
@@ -213,6 +223,11 @@ class DeliverySettings extends Component
     public function saveCredentials(): void
     {
         app(RbacService::class)->assertCan(auth()->user(), 'distribution', 'edit');
+        if (! config('unb.features.ftp_delivery', false)) {
+            $this->dispatch('toast', message: 'FTP delivery is currently unavailable');
+
+            return;
+        }
 
         if ($this->selectedClientId) {
             $client = app(ClientRepository::class)->findOrFail($this->selectedClientId);
@@ -241,6 +256,11 @@ class DeliverySettings extends Component
     public function savePushSettings(): void
     {
         app(RbacService::class)->assertCan(auth()->user(), 'distribution', 'edit');
+        if (! config('unb.features.ftp_delivery', false)) {
+            $this->dispatch('toast', message: 'FTP delivery is currently unavailable');
+
+            return;
+        }
 
         if ($this->selectedClientId) {
             $client = app(ClientRepository::class)->findOrFail($this->selectedClientId);
