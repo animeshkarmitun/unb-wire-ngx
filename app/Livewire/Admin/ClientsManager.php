@@ -2,13 +2,14 @@
 
 namespace App\Livewire\Admin;
 
+use App\Livewire\Admin\Concerns\HandlesClientOnboarding;
+use App\Livewire\Admin\Concerns\HandlesClientPortalUsers;
 use App\Models\Client;
 use App\Repositories\ClientRepository;
 use App\Repositories\PackageRepository;
 use App\Services\Billing\QuotaService;
 use App\Services\ClientChannelService;
 use App\Services\ClientService;
-use App\Services\PortalAccountService;
 use App\Services\RbacService;
 use Illuminate\Contracts\View\View;
 use Livewire\Component;
@@ -17,7 +18,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ClientsManager extends Component
 {
-    use WithPagination;
+    use HandlesClientOnboarding, HandlesClientPortalUsers, WithPagination;
 
     // Filters and sorting
     public string $search = '';
@@ -248,7 +249,7 @@ class ClientsManager extends Component
         }
     }
 
-    private function initDrawerFields(int $id): void
+    protected function initDrawerFields(int $id): void
     {
         $client = app(ClientRepository::class)->findWithAdminRelations($id);
         if (! $client) {
@@ -595,65 +596,6 @@ class ClientsManager extends Component
         $this->dispatch('toast', message: "<b>{$client->name}</b> reactivated — portal + channels live again");
     }
 
-    // ─── 3-step Onboard Wizard ──────────────────────────────────────
-
-    public function openOnboard(): void
-    {
-        $this->wizStep = 1;
-        $this->wName = '';
-        $this->wType = 'National daily';
-        $this->wCity = 'Dhaka';
-        $this->wContact = '';
-        $this->wEmail = '';
-        $this->wPackage = 'Premium Wire + Media';
-        $this->wAddons = [];
-        $this->wChannels = ['email'];
-        $this->showOnboardModal = true;
-    }
-
-    public function closeOnboard(): void
-    {
-        $this->showOnboardModal = false;
-    }
-
-    public function wizNext(): void
-    {
-        if ($this->wizStep === 1) {
-            $this->validate([
-                'wName' => 'required|string|max:160',
-                'wEmail' => 'required|email',
-            ]);
-            $this->wizStep = 2;
-        } elseif ($this->wizStep === 2) {
-            $this->wizStep = 3;
-        }
-    }
-
-    public function wizBack(): void
-    {
-        if ($this->wizStep > 1) {
-            $this->wizStep--;
-        }
-    }
-
-    public function activateClient(RbacService $rbac): void
-    {
-        $rbac->assertCan(auth()->user(), 'clients', 'create');
-
-        $this->validate([
-            'wName' => 'required|string|max:160',
-            'wEmail' => 'required|email',
-        ]);
-
-        app(ClientService::class)->onboardClient(
-            $this->wName, $this->wEmail, $this->wType, $this->wCity,
-            $this->wContact, $this->wPackage, $this->wAddons, $this->wChannels
-        );
-
-        $this->showOnboardModal = false;
-        $this->dispatch('toast', message: "<b>{$this->wName}</b> onboarded — credentials emailed to client");
-    }
-
     // ─── CSV Export ─────────────────────────────────────────────────
 
     public function exportCsv(bool $selectedOnly = false): StreamedResponse
@@ -682,122 +624,6 @@ class ClientsManager extends Component
         return app(ClientService::class)->clientHasIssue($client);
     }
 
-    // ─── Portal User Management ─────────────────────────────────────
-
-    public function getClientRolesProperty(): array
-    {
-        return app(PortalAccountService::class)->clientRoleOptions();
-    }
-
-    public function openPortalInviteModal(): void
-    {
-        app(RbacService::class)->assertCan(auth()->user(), 'clients', 'edit');
-        $this->portalInviteName = '';
-        $this->portalInviteEmail = '';
-        $this->portalInviteRoleId = '';
-        $this->showPortalInviteModal = true;
-    }
-
-    public function closePortalInviteModal(): void
-    {
-        $this->showPortalInviteModal = false;
-        $this->portalInviteName = '';
-        $this->portalInviteEmail = '';
-        $this->portalInviteRoleId = '';
-    }
-
-    public function invitePortalUser(PortalAccountService $svc): void
-    {
-        app(RbacService::class)->assertCan(auth()->user(), 'clients', 'edit');
-
-        $client = $this->selectedClient();
-        if (! $client) {
-            return;
-        }
-
-        $this->validate([
-            'portalInviteName' => 'required|string|max:160',
-            'portalInviteEmail' => 'required|email|unique:client_users,email',
-        ]);
-
-        $svc->invite($client, [
-            'name' => $this->portalInviteName,
-            'email' => $this->portalInviteEmail,
-            'client_role_id' => $this->portalInviteRoleId ?: null,
-        ]);
-
-        $this->closePortalInviteModal();
-        $this->initDrawerFields($client->id);
-        $this->dispatch('toast', message: 'Portal invite sent to <b>'.e($this->portalInviteEmail).'</b>');
-    }
-
-    public function deactivatePortalUser(int $userId, PortalAccountService $svc): void
-    {
-        app(RbacService::class)->assertCan(auth()->user(), 'clients', 'edit');
-
-        $user = $svc->findUserOrFail($userId);
-        $svc->deactivate($user);
-
-        if ($this->selectedId) {
-            $this->initDrawerFields($this->selectedId);
-        }
-        $this->dispatch('toast', message: '<b>'.e($user->name).'</b> deactivated');
-    }
-
-    public function reactivatePortalUser(int $userId, PortalAccountService $svc): void
-    {
-        app(RbacService::class)->assertCan(auth()->user(), 'clients', 'edit');
-
-        $user = $svc->findUserOrFail($userId);
-        $svc->reactivate($user);
-
-        if ($this->selectedId) {
-            $this->initDrawerFields($this->selectedId);
-        }
-        $this->dispatch('toast', message: '<b>'.e($user->name).'</b> reactivated');
-    }
-
-    public function resendPortalInvite(int $userId, PortalAccountService $svc): void
-    {
-        app(RbacService::class)->assertCan(auth()->user(), 'clients', 'edit');
-
-        $user = $svc->findUserOrFail($userId);
-        $svc->resendInvite($user);
-
-        $this->dispatch('toast', message: 'Invite resent to <b>'.e($user->name).'</b>');
-    }
-
-    public function updatePortalUserRole(int $userId, string $roleId, PortalAccountService $svc): void
-    {
-        app(RbacService::class)->assertCan(auth()->user(), 'clients', 'edit');
-
-        $user = $svc->findUserOrFail($userId);
-        $svc->updateRole($user, (int) $roleId);
-
-        if ($this->selectedId) {
-            $this->initDrawerFields($this->selectedId);
-        }
-        $this->dispatch('toast', message: '<b>'.e($user->name).'</b> role updated');
-    }
-
-    public function toggleDeliveryManager(int $userId, PortalAccountService $svc): void
-    {
-        app(RbacService::class)->assertCan(auth()->user(), 'clients', 'edit');
-        if (! config('unb.features.ftp_delivery', false)) {
-            $this->dispatch('toast', message: 'FTP delivery is currently unavailable');
-
-            return;
-        }
-
-        $user = $svc->toggleDeliveryManager($svc->findUserOrFail($userId));
-
-        if ($this->selectedId) {
-            $this->initDrawerFields($this->selectedId);
-        }
-        $state = $user->can_manage_delivery ? 'can now manage FTP delivery' : 'can no longer manage FTP delivery';
-        $this->dispatch('toast', message: '<b>'.e($user->name).'</b> '.$state);
-    }
-
     // ─── Render ─────────────────────────────────────────────────────
 
     public function render(): View
@@ -821,7 +647,7 @@ class ClientsManager extends Component
         return view('livewire.admin.clients-manager', compact('clients', 'packages', 'selected', 'selectedMeta', 'pauseClient', 'deactivateClient'));
     }
 
-    private function selectedClient(array $relations = []): ?Client
+    protected function selectedClient(array $relations = []): ?Client
     {
         return $this->selectedId ? app(ClientRepository::class)->findWithRelations($this->selectedId, $relations) : null;
     }
