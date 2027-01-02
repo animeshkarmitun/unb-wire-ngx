@@ -30,7 +30,7 @@
   - `AddNews` traits: `HandlesWizardMedia`, `HandlesWizardDocxImport`, `HandlesWizardAi`.
   - `ClientsManager` traits: `HandlesClientPortalUsers`, `HandlesClientOnboarding`.
   - Split `clients-manager.blade.php` into `clients-drawer.blade.php`, `clients-modals.blade.php`, `clients-onboard-wizard.blade.php`.
-- [ ] **Phase 4 — Modularize `resources/js/wizard/wizard-main.js` (`1,379` lines → ES modules)**
+- [x] **Phase 4 — Modularize `resources/js/wizard/wizard-main.js` (`1,379` lines → ES modules)** *(completed)*
   - Split into `stepper-review.js`, `quill-toolbar.js`, `find-replace.js`, `wizard-modals.js`, `archive-picker.js` wired from `wizard-main.js`.
 - [ ] **Phase 5 — Next.js Portal Full ESLint Green-Out & Shared Config**
   - Centralize `LARAVEL_API_BASE` & `ADMIN_URL` in `portal/lib/config.ts`, extract `toWireStory()` in `StoryDetailClient.tsx`.
