@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Livewire\Admin\AuditLogBrowser;
+use App\Livewire\Admin\PhotoManager;
 use App\Models\AuditLog;
 use App\Models\Category;
 use App\Models\Client;
@@ -203,5 +204,19 @@ class UiUxEnhancementsTest extends TestCase
         $this->assertNotFalse($olderIdx);
         $this->assertNotFalse($newerIdx);
         $this->assertLessThan($newerIdx, $olderIdx);
+    }
+
+    public function test_photo_manager_escape_handler_uses_selected_asset_id_and_close_inspector(): void
+    {
+        $admin = User::where('email', 'admin@unbnews.org')->firstOrFail();
+
+        Livewire::actingAs($admin)
+            ->test(PhotoManager::class)
+            ->assertSee('$wire.selectedAssetId', false)
+            ->assertSee('$wire.closeInspector()', false)
+            ->assertDontSee('$wire.selectedId', false)
+            ->set('selectedAssetId', 1)
+            ->call('closeInspector')
+            ->assertSet('selectedAssetId', null);
     }
 }

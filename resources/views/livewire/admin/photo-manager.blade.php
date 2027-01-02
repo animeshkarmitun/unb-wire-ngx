@@ -1,4 +1,4 @@
-<div @keydown.escape.window="if ($wire.selectedId) { $wire.set('selectedId', null); }" x-data="{
+<div @keydown.escape.window="if ($wire.selectedAssetId) { $wire.closeInspector(); }" x-data="{
     dragDepth: 0,
     zipping: false,
     toastMsg: '',
