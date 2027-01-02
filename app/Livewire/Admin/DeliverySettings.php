@@ -6,7 +6,8 @@ use App\Models\Client;
 use App\Repositories\ClientRepository;
 use App\Repositories\SettingRepository;
 use App\Services\ApiKeyService;
-use App\Services\ClientService;
+use App\Services\ClientChannelService;
+use App\Services\ClientLicenseService;
 use App\Services\RbacService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Collection;
@@ -149,7 +150,7 @@ class DeliverySettings extends Component
 
     protected function loadClientSettings(Client $client): void
     {
-        $snap = app(ClientService::class)->loadDeliverySnapshot($client);
+        $snap = app(ClientChannelService::class)->loadDeliverySnapshot($client);
         foreach ($snap as $prop => $value) {
             $this->{$prop} = $value;
         }
@@ -173,7 +174,7 @@ class DeliverySettings extends Component
         $this->pushMaster = ! $this->pushMaster;
 
         if ($this->selectedClientId) {
-            app(ClientService::class)->togglePushMaster($this->selectedClientId, $this->pushMaster);
+            app(ClientChannelService::class)->togglePushMaster($this->selectedClientId, $this->pushMaster);
         }
 
         $this->dispatch('toast', message: $this->pushMaster
@@ -202,7 +203,7 @@ class DeliverySettings extends Component
         }
 
         try {
-            $latency = app(ClientService::class)->testFtpConnectionWithLatency($client);
+            $latency = app(ClientChannelService::class)->testFtpConnectionWithLatency($client);
             $this->testBtnText = '✓ Connection OK';
             $this->dispatch('toast', message: "SFTP connection successful ({$latency}ms)");
         } catch (InvalidArgumentException $e) {
@@ -232,7 +233,7 @@ class DeliverySettings extends Component
         if ($this->selectedClientId) {
             $client = app(ClientRepository::class)->findOrFail($this->selectedClientId);
             try {
-                app(ClientService::class)->saveSftpCredentials(
+                app(ClientChannelService::class)->saveSftpCredentials(
                     $client,
                     $this->sftpHost,
                     $this->sftpPort,
@@ -264,7 +265,7 @@ class DeliverySettings extends Component
 
         if ($this->selectedClientId) {
             $client = app(ClientRepository::class)->findOrFail($this->selectedClientId);
-            app(ClientService::class)->savePushSettings($client, $this->wireFormat, $this->pushSchedule, [
+            app(ClientChannelService::class)->savePushSettings($client, $this->wireFormat, $this->pushSchedule, [
                 'english_wire' => $this->chanEnglishWire,
                 'unb_photos' => $this->chanUnbPhotos,
                 'unb_video' => $this->chanUnbVideo,
@@ -335,7 +336,7 @@ class DeliverySettings extends Component
         if ($this->selectedClientId) {
             $client = app(ClientRepository::class)->findOrFail($this->selectedClientId);
             try {
-                app(ClientService::class)->saveWebhookSettings($client, $this->webhookUrl, [
+                app(ClientChannelService::class)->saveWebhookSettings($client, $this->webhookUrl, [
                     'breaking' => $this->notifyBreaking,
                     'media_pack' => $this->notifyMediaPack,
                     'exclusive' => $this->notifyExclusive,
@@ -388,7 +389,7 @@ class DeliverySettings extends Component
         if ($this->selectedClientId) {
             $client = app(ClientRepository::class)->findWithRelations($this->selectedClientId, ['clientChannels']);
             if ($client) {
-                app(ClientService::class)->saveEmailAlertsConfig($client, $this->emailRecipients, [
+                app(ClientChannelService::class)->saveEmailAlertsConfig($client, $this->emailRecipients, [
                     'breaking' => $this->alertBreaking,
                     'media_pack' => $this->alertMediaPack,
                     'exclusive' => $this->alertExclusive,
@@ -405,7 +406,7 @@ class DeliverySettings extends Component
     {
         app(RbacService::class)->assertCan(auth()->user(), 'distribution', 'view');
 
-        return app(ClientService::class)->exportLicenseHistoryCsv((int) $this->selectedClientId);
+        return app(ClientLicenseService::class)->exportLicenseHistoryCsv((int) $this->selectedClientId);
     }
 
     // ---- Global Engine Rules (NFR §6) ----
@@ -442,7 +443,7 @@ class DeliverySettings extends Component
     public function getDownloadsProperty(): array
     {
         return $this->selectedClientId
-            ? app(ClientService::class)->licenseHistoryRows($this->selectedClientId, 10)
+            ? app(ClientLicenseService::class)->licenseHistoryRows($this->selectedClientId, 10)
             : [];
     }
 
