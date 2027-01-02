@@ -67,9 +67,22 @@ export default function AccountPage() {
   };
 
   const handleChangePassword = async () => {
-    setPwSaving(true);
     setPwMsg(null);
     setPwError(null);
+    if (!currentPw.trim()) {
+      setPwError("Current password is required.");
+      return;
+    }
+    if (newPw.length < 8) {
+      setPwError("New password must be at least 8 characters.");
+      return;
+    }
+    if (newPw !== confirmPw) {
+      setPwError("New password and confirmation do not match.");
+      return;
+    }
+
+    setPwSaving(true);
     try {
       const res = await portalFetch<{ message: string }>("/api/v1/portal/password", {
         method: "PATCH",

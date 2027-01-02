@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Admin;
 
+use App\Models\Story;
 use App\Models\User;
 use App\Services\AuditQueryService;
 use App\Services\RbacService;
@@ -82,8 +83,18 @@ class AuditLogBrowser extends Component
             ? []
             : User::whereIn('id', $ids)->pluck('name', 'id')->all();
 
+        $storyIds = $results->getCollection()
+            ->where('entity_type', 'Story')
+            ->pluck('entity_id')
+            ->filter()
+            ->unique();
+        $storyPublicIds = $storyIds->isEmpty()
+            ? []
+            : Story::whereIn('id', $storyIds)->pluck('public_id', 'id')->all();
+
         return view('livewire.admin.audit-log-browser', [
             'actorNames' => $actorNames,
+            'storyPublicIds' => $storyPublicIds,
         ])->layout('components.layouts.admin');
     }
 }

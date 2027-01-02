@@ -4,7 +4,10 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import LocalTime from "./LocalTime";
 import { combinedAuthHeaders } from "../lib/auth";
+import { downloadMedia } from "../lib/download";
+import { saveBlob, storyPlain, wordDoc, xmlBundle } from "../lib/format";
 import { storyLabels } from "../lib/labels";
+import type { WireMedia, WireStory } from "../app/types";
 
 interface StoryDetail {
   public_id: string;
@@ -16,21 +19,29 @@ interface StoryDetail {
   language?: string;
   published_at?: string | null;
   is_breaking?: boolean;
+  tags?: string[];
   caps?: string[];
+  media?: WireMedia[];
 }
 
 export default function StoryDetailClient({ id }: { id: string }) {
   const [story, setStory] = useState<StoryDetail | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "auth_required" | "not_found">("loading");
+  const [actionMsg, setActionMsg] = useState<string | null>(null);
+
+  const flashMsg = (msg: string) => {
+    setActionMsg(msg);
+    setTimeout(() => setActionMsg(null), 2200);
+  };
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
     const base = process.env.NEXT_PUBLIC_LARAVEL_URL ?? "http://localhost:8000";
 
     async function load() {
       const headers = combinedAuthHeaders();
       if (Object.keys(headers).length === 0) {
-        if (active) setState("auth_required");
+        setState("auth_required");
         return;
       }
 
@@ -38,9 +49,10 @@ export default function StoryDetailClient({ id }: { id: string }) {
         const res = await fetch(`${base}/api/v1/portal/story/${encodeURIComponent(id)}`, {
           headers,
           cache: "no-store",
+          signal: controller.signal,
         });
 
-        if (!active) return;
+        if (controller.signal.aborted) return;
 
         if (res.status === 401 || res.status === 403) {
           setState("auth_required");
@@ -60,14 +72,16 @@ export default function StoryDetailClient({ id }: { id: string }) {
 
         setStory(data);
         setState("ready");
-      } catch {
-        if (active) setState("not_found");
+      } catch (err: any) {
+        if (err?.name !== "AbortError") {
+          setState("not_found");
+        }
       }
     }
 
     load();
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [id]);
 
@@ -143,6 +157,84 @@ export default function StoryDetailClient({ id }: { id: string }) {
         <h1 className="font-serif text-3xl font-bold leading-snug text-[#1c1f2e]">{story.headline}</h1>
         {story.sub_head && <h2 className="text-base text-[#7c7f8c] mt-2 leading-relaxed">{story.sub_head}</h2>}
 
+        <div className="flex flex-wrap items-center gap-2 mt-4">
+          <button
+            type="button"
+            className="px-3 py-1.5 rounded-lg border border-[#e3e1da] bg-white text-xs font-semibold text-[#4b4e5c] hover:border-[#16204a] hover:text-[#16204a] cursor-pointer"
+            onClick={() => {
+              const ws: WireStory = {
+                id: story.public_id,
+                public_id: story.public_id,
+                headline: story.headline,
+                brief: story.brief ?? "",
+                body_html: story.body_html ?? "",
+                category: story.category ?? "General",
+                language: story.language ?? "en",
+                published_at: story.published_at ?? new Date().toISOString(),
+                status: "published",
+                is_breaking: Boolean(story.is_breaking),
+                tags: story.tags ?? [],
+                caps: story.caps ?? [],
+              };
+              navigator.clipboard?.writeText(storyPlain(ws)).catch(() => {});
+              flashMsg("Text copied");
+            }}
+          >
+            Copy text
+          </button>
+          <button
+            type="button"
+            className="px-3 py-1.5 rounded-lg border border-[#e3e1da] bg-white text-xs font-semibold text-[#4b4e5c] hover:border-[#16204a] hover:text-[#16204a] cursor-pointer"
+            onClick={() => {
+              const ws: WireStory = {
+                id: story.public_id,
+                public_id: story.public_id,
+                headline: story.headline,
+                brief: story.brief ?? "",
+                body_html: story.body_html ?? "",
+                category: story.category ?? "General",
+                language: story.language ?? "en",
+                published_at: story.published_at ?? new Date().toISOString(),
+                status: "published",
+                is_breaking: Boolean(story.is_breaking),
+                tags: story.tags ?? [],
+                caps: story.caps ?? [],
+              };
+              saveBlob(wordDoc([ws]), `unb-${story.public_id}.doc`, "application/msword");
+              flashMsg("Word downloaded");
+            }}
+          >
+            Download Word
+          </button>
+          <button
+            type="button"
+            className="px-3 py-1.5 rounded-lg border border-[#e3e1da] bg-white text-xs font-semibold text-[#4b4e5c] hover:border-[#16204a] hover:text-[#16204a] cursor-pointer"
+            onClick={() => {
+              const ws: WireStory = {
+                id: story.public_id,
+                public_id: story.public_id,
+                headline: story.headline,
+                brief: story.brief ?? "",
+                body_html: story.body_html ?? "",
+                category: story.category ?? "General",
+                language: story.language ?? "en",
+                published_at: story.published_at ?? new Date().toISOString(),
+                status: "published",
+                is_breaking: Boolean(story.is_breaking),
+                tags: story.tags ?? [],
+                caps: story.caps ?? [],
+              };
+              saveBlob(xmlBundle([ws]), `unb-${story.public_id}.xml`, "application/xml");
+              flashMsg("XML downloaded");
+            }}
+          >
+            Download XML
+          </button>
+          {actionMsg && (
+            <span className="text-xs font-semibold text-[#16a34a] ml-2">{actionMsg}</span>
+          )}
+        </div>
+
         {story.brief && (
           <div className="my-5 p-4 bg-white border border-[#eceae5] rounded-xl text-sm leading-relaxed text-[#4b4e5c] italic border-l-4 border-l-[#16204a]">
             {story.brief}
@@ -160,18 +252,44 @@ export default function StoryDetailClient({ id }: { id: string }) {
           </div>
         )}
 
-        {story.caps && story.caps.length > 0 && (
+        {((story.media && story.media.length > 0) || (story.caps && story.caps.length > 0)) && (
           <div className="mt-8 p-4 bg-white border border-[#eceae5] rounded-xl">
             <div className="text-[11px] font-bold uppercase tracking-wider text-[#b0b2bc] mb-3">
-              Attached wire photos ({story.caps.length})
+              Attached wire media ({story.media?.length || story.caps?.length || 0})
             </div>
-            <ul className="space-y-2 text-xs text-[#4b4e5c]">
-              {story.caps.map((c: string, idx: number) => (
-                <li key={idx} className="flex items-start gap-2">
-                  <span className="text-[#b0b2bc] font-mono">[{idx + 1}]</span>
-                  <span>{c}</span>
-                </li>
-              ))}
+            <ul className="space-y-2.5 text-xs text-[#4b4e5c]">
+              {story.media && story.media.length > 0
+                ? story.media.map((m, idx) => (
+                    <li key={m.public_id || idx} className="flex items-center justify-between gap-3">
+                      <div className="flex items-start gap-2 min-w-0">
+                        <span className="text-[#b0b2bc] font-mono">[{idx + 1}]</span>
+                        <span className="truncate">{m.caption || "UNB Media"}</span>
+                        {m.credit && <span className="text-[#b0b2bc] shrink-0">· {m.credit}</span>}
+                      </div>
+                      {m.public_id && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await downloadMedia(m.public_id, "original");
+                              flashMsg("Download started");
+                            } catch {
+                              flashMsg("Download failed");
+                            }
+                          }}
+                          className="shrink-0 px-2.5 py-1 rounded-md border border-[#d9d7cf] bg-[#faf9f6] text-[11px] font-semibold text-[#16204a] hover:bg-[#16204a] hover:text-white transition-colors cursor-pointer"
+                        >
+                          Download
+                        </button>
+                      )}
+                    </li>
+                  ))
+                : (story.caps ?? []).map((c: string, idx: number) => (
+                    <li key={idx} className="flex items-start gap-2">
+                      <span className="text-[#b0b2bc] font-mono">[{idx + 1}]</span>
+                      <span>{c}</span>
+                    </li>
+                  ))}
             </ul>
           </div>
         )}

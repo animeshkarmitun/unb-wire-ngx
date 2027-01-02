@@ -9,7 +9,7 @@
         <kbd class="text-[11px] text-muted-2 border border-border rounded-[5px] px-[7px] py-px bg-white">/</kbd>
     </div>
 
-    <div class="ml-auto flex items-center gap-[13px]" x-data="{ openMenu: null }" id="topnavActions">
+    <div class="ml-auto flex items-center gap-[13px]" x-data="{ openMenu: null }" @keydown.escape.window="openMenu = null" id="topnavActions">
         {{-- Live Dhaka clock --}}
         <div class="hidden lg:flex items-center gap-2 whitespace-nowrap text-[12.5px] text-muted font-medium">
             <span class="w-[7px] h-[7px] rounded-full bg-green shadow-[0_0_0_3px_#e5f6ec]"></span>

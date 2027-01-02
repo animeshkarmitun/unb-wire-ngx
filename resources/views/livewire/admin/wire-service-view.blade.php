@@ -140,7 +140,7 @@
                     <a class="hero" href="{{ route('admin.story', $heroStory->public_id) }}" title="Read dispatch">
                         <div class="hero-img {{ $heroMedia ? '' : $heroGradient }}">
                             @if($heroMedia && !empty($heroMedia->original_path))
-                                <img src="{{ Storage::url($heroMedia->original_path) }}" alt="{{ $heroStory->headline }}">
+                                <img src="{{ $heroMedia->staffUrl('original') }}" alt="{{ $heroStory->headline }}">
                             @else
                                 <svg viewBox="0 0 24 24" fill="none" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
                                     <rect x="3" y="3" width="18" height="18" rx="2"/>
@@ -202,7 +202,7 @@
                                 <a class="story-card" href="{{ route('admin.story', $story->public_id) }}" title="{{ $story->headline }}">
                                     <div class="sc-img {{ $cardMedia ? '' : $cardGrad }}">
                                         @if($cardMedia && !empty($cardMedia->original_path))
-                                            <img src="{{ Storage::url($cardMedia->original_path) }}" alt="{{ $story->headline }}">
+                                            <img src="{{ $cardMedia->staffUrl('original') }}" alt="{{ $story->headline }}">
                                         @else
                                             <svg viewBox="0 0 24 24" fill="none" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
                                                 <rect x="3" y="3" width="18" height="18" rx="2"/>
@@ -259,7 +259,7 @@
                             <a class="rail-item" href="{{ route('admin.story', $rStory->public_id) }}">
                                 <div class="rail-thumb {{ $rMedia ? '' : $rGrad }}">
                                     @if($rMedia && !empty($rMedia->original_path))
-                                        <img src="{{ Storage::url($rMedia->original_path) }}" alt="{{ $rStory->headline }}">
+                                        <img src="{{ $rMedia->staffUrl('original') }}" alt="{{ $rStory->headline }}">
                                     @else
                                         <svg viewBox="0 0 24 24" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
                                             <rect x="3" y="3" width="18" height="18" rx="2"/>

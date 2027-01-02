@@ -42,3 +42,9 @@ Completed 2027-01-01 (Dormant FTP + Comprehensive Admin & Portal Browser QA):
 - Browser QA on local stack (Laravel :8001 + Next.js portal :3000): fixed /admin/add-news 500 (Package::$code), 68 mojibake sequences in clients-manager.blade.php, CSP fonts.bunny.net, human validation labels, StoryView immediate note refresh + Photo:/arrow dedupe, Preferences link, Field apps contrast, AP photo Escape + wrap, distribution select wrap, AI settings bottom padding, /ftp button contrast, mobile 390x844 overflow, downloadPhotoZip public_id 404, logout abort/modal, expired-plan 0/0 UI, hardcoded Daily Star labels, and double select arrows.
 - Full report: docs/audits/2027-01-01-browser-qa-and-ux-audit.md
 
+
+Completed 2027-01-02 (UI/UX Enhancements + Site-Wide Code & Architecture Review):
+- Admin: real CSV dashboard export (/admin/export-report), branded guest auth + alert errors, staffUrl media routing (fixed demo 404s), photos copy, AP sync empty state, roles KPI label (Active & invited), AuditLogBrowser N+1 preload + entity decode, docked AI settings save bar, add-news stepper wrap, Escape handlers across modals/drawers/topnav.
+- Portal: preserved media array on liveStories, server-side since_minutes/media/sort filters with AbortController, removed hardcoded saved searches/downloads/buildAllMedia mocks, StoryDetailClient Copy/Word/XML/media downloads, expired-subscription banner, client-side password validation.
+- Review report: docs/audits/2027-01-02-sitewide-code-architecture-review.md
+

@@ -1,4 +1,4 @@
-<div>
+<div x-data @keydown.escape.window="if ($wire.showPortalInviteModal) { $wire.closePortalInviteModal(); } else if ($wire.showOnboardModal) { $wire.closeOnboard(); } else if ($wire.showPauseModal) { $wire.set('showPauseModal', false); } else if ($wire.showDeactModal) { $wire.set('showDeactModal', false); } else if ($wire.selectedId) { $wire.closeDrawer(); }">
   <div class="breadcrumb"><a href="{{ route('dashboard') }}">Home</a> &nbsp;/&nbsp; Clients</div>
 
   <div class="topbar">

@@ -54,7 +54,7 @@ class RolesManagerTest extends TestCase
             ->assertViewHas('customRoles', 6)
             ->assertViewHas('pendingInvites', 2)
             ->assertSee('Total roles')
-            ->assertSee('People with access');
+            ->assertSee('Active & invited');
     }
 
     public function test_admin_can_open_drawer_and_save_role_permissions(): void

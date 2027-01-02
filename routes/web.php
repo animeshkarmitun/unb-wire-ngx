@@ -16,6 +16,10 @@ Route::get('/admin', function (DashboardService $dashboardService) {
     return view('admin.dashboard', $dashboardService->getData(auth()->user()));
 })->middleware(['auth', 'verified'])->name('dashboard');
 
+Route::get('/admin/export-report', function (DashboardService $dashboardService) {
+    return $dashboardService->exportReportCsv(auth()->user());
+})->middleware(['auth', 'verified', 'rbac:clients,view'])->name('admin.export-report');
+
 Route::get('/admin/roles', function () {
     return view('admin.roles');
 })->middleware(['auth', 'verified', 'rbac:settings,view'])->name('admin.roles');

@@ -32,9 +32,9 @@
             <div class="stat-num" id="stRoles">{{ $totalRoles }}</div>
             <div class="stat-label">Total roles</div>
         </div>
-        <div class="stat-card">
+        <div class="stat-card" title="Active and invited staff (excludes deactivated accounts)">
             <div class="stat-num green" id="stPeople">{{ $totalPeople }}</div>
-            <div class="stat-label">People with access</div>
+            <div class="stat-label">Active &amp; invited</div>
         </div>
         <div class="stat-card">
             <div class="stat-num" id="stCustom">{{ $customRoles }}</div>
@@ -403,7 +403,7 @@
     </aside>
 
     <!-- ================= CREATE ROLE MODAL ================= -->
-    <div class="modal-overlay {{ $showNewModal ? 'open' : '' }}" wire:click.self="closeNewModal">
+    <div class="modal-overlay {{ $showNewModal ? 'open' : '' }}" wire:click.self="closeNewModal" x-data @keydown.escape.window="$wire.closeNewModal()">
         <div class="modal">
             <div class="mo-head">
                 <div class="mo-title">Create a role</div>
@@ -451,7 +451,7 @@
     </div>
 
     <!-- ================= DELETE ROLE MODAL ================= -->
-    <div class="modal-overlay {{ $showDeleteModal ? 'open' : '' }}" wire:click.self="closeDeleteModal">
+    <div class="modal-overlay {{ $showDeleteModal ? 'open' : '' }}" wire:click.self="closeDeleteModal" x-data @keydown.escape.window="$wire.closeDeleteModal()">
         <div class="modal">
             <div class="mo-head">
                 <div class="mo-title">Delete "{{ $deleteRoleName }}"?</div>
@@ -488,7 +488,7 @@
     </div>
 
     <!-- ================= INVITE MEMBER MODAL ================= -->
-    <div class="modal-overlay {{ $showInviteModal ? 'open' : '' }}" wire:click.self="closeInviteModal">
+    <div class="modal-overlay {{ $showInviteModal ? 'open' : '' }}" wire:click.self="closeInviteModal" x-data @keydown.escape.window="$wire.closeInviteModal()">
         <div class="modal">
             <div class="mo-head">
                 <div class="mo-title">Invite a team member</div>

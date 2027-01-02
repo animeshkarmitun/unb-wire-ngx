@@ -16,12 +16,10 @@ import LoginModal from "../components/LoginModal";
 import ForgotPasswordModal from "../components/ForgotPasswordModal";
 import {
   INITIAL_STORIES,
-  buildAllMedia,
   GALLERIES,
   COLLECTIONS,
   TRENDING,
   PHOTO_STREAM,
-  SAVED_SEARCHES,
   CLIENT_INFO,
   STORY_TITLES,
 } from "../lib/mockData";
@@ -50,6 +48,8 @@ const ADMIN_URL =
 export default function ClientPortal() {
   // ===== Master State =====
   const [clientInfo, setClientInfo] = useState<any>(null);
+  const [savedSearches, setSavedSearches] = useState<Array<{ name: string; q: string }>>([]);
+  const [recentDownloads, setRecentDownloads] = useState<Array<{ label: string; time: string }>>([]);
   const [ftpDeliveryEnabled, setFtpDeliveryEnabled] = useState<boolean>(false);
   const [authChecking, setAuthChecking] = useState<boolean>(true);
   const [unreadNotifCount, setUnreadNotifCount] = useState<number>(0);
@@ -123,8 +123,32 @@ export default function ClientPortal() {
   const [twSort, setTwSort] = useState<"time" | "cat" | null>(null);
   const [twActiveIdx, setTwActiveIdx] = useState<number>(-1);
 
-  // Media Library State
-  const [allMedia] = useState<MediaLibraryItem[]>(() => buildAllMedia());
+  // Media Library State — derived from real entitled wire stories (no mock IDs)
+  const allMedia = useMemo<MediaLibraryItem[]>(() => {
+    const items: MediaLibraryItem[] = [];
+    stories.forEach((s, sIdx) => {
+      (s.media ?? []).forEach((m, mIdx) => {
+        if (!m.public_id) return;
+        const credit = m.credit || "UNB";
+        items.push({
+          id: m.public_id,
+          src: credit.toUpperCase().includes("AP") ? "ap" : "unb",
+          type: m.kind === "video" ? "video" : "photo",
+          grad: GRADS[(sIdx + mIdx) % 8],
+          cap: m.caption || s.headline,
+          credit,
+          by: credit,
+          date: s.published_at ? new Date(s.published_at).toLocaleDateString() : "—",
+          d: sIdx,
+          loc: "",
+          dim: "Original",
+          ent: "inc",
+          cat: s.category || "Bangladesh",
+        });
+      });
+    });
+    return items;
+  }, [stories]);
   const [mlShown, setMlShown] = useState<number>(24);
   const [mlSrc, setMlSrc] = useState<string>("all");
   const [mlSearch, setMlSearch] = useState<string>("");
@@ -196,6 +220,9 @@ export default function ClientPortal() {
           const ctxData = await ctxRes.json();
           if (ctxData?.client) {
             setClientInfo(ctxData.client);
+          }
+          if (Array.isArray(ctxData?.saved_searches)) {
+            setSavedSearches(ctxData.saved_searches);
           }
           setFtpDeliveryEnabled(Boolean(ctxData?.features?.ftp_delivery));
         }
@@ -297,6 +324,7 @@ export default function ClientPortal() {
       .then(data => {
         if (data?.client) {
           setClientInfo(data.client);
+          if (Array.isArray(data?.saved_searches)) setSavedSearches(data.saved_searches);
           setFtpDeliveryEnabled(Boolean(data?.features?.ftp_delivery));
         } else clearPortalToken();
       })
@@ -321,6 +349,7 @@ export default function ClientPortal() {
       .then(data => {
         if (data?.client) {
           setClientInfo(data.client);
+          if (Array.isArray(data?.saved_searches)) setSavedSearches(data.saved_searches);
           setFtpDeliveryEnabled(Boolean(data?.features?.ftp_delivery));
         } else clearApiKey();
       })
@@ -414,13 +443,25 @@ export default function ClientPortal() {
     if (q) {
       params.set("search", q);
     }
+    if (filterDate && filterDate !== "all") {
+      params.set("since_minutes", filterDate);
+    }
+    if (filterMedia && filterMedia !== "all") {
+      params.set("media", filterMedia);
+    }
+    if (sortOrder === "old") {
+      params.set("sort", "old");
+    }
 
+    const controller = new AbortController();
     const timer = setTimeout(() => {
       fetch(`${base}/api/v1/portal/feed?${params.toString()}`, {
-        headers: { ...combinedAuthHeaders() }
+        headers: { ...combinedAuthHeaders() },
+        signal: controller.signal,
       })
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
+          if (controller.signal.aborted) return;
           if (data && Array.isArray(data.data)) {
             const liveStories: WireStory[] = data.data.map((item: any, idx: number) => ({
               id: item.public_id || `live_${idx}`,
@@ -438,6 +479,7 @@ export default function ClientPortal() {
               body_html: item.body_html || `<p>${item.brief || ""}</p>`,
               tags: item.tags || ["news", "unb"],
               caps: (item.media || []).map((m: any) => m.caption || "UNB Photo"),
+              media: Array.isArray(item.media) ? item.media : [],
             }));
 
             setStories(liveStories);
@@ -452,16 +494,19 @@ export default function ClientPortal() {
             }
           }
         })
-        .catch(() => {
-          setStories([]);
+        .catch((err: any) => {
+          if (err?.name !== "AbortError") setStories([]);
         })
         .finally(() => {
-          setLoadingFeed(false);
+          if (!controller.signal.aborted) setLoadingFeed(false);
         });
     }, 250);
 
-    return () => clearTimeout(timer);
-  }, [clientInfo, currentPage, perPage, selectedCat, searchQuery]);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [clientInfo, currentPage, perPage, selectedCat, searchQuery, filterDate, filterMedia, sortOrder]);
 
   // ===== Global Click & Key Listeners =====
   useEffect(() => {
@@ -650,13 +695,19 @@ export default function ClientPortal() {
     flash(key, "Copied");
   };
 
+  const trackDownload = (label: string) => {
+    setRecentDownloads((prev) => [{ label, time: "Just now" }, ...prev].slice(0, 6));
+  };
+
   const downloadWordSingle = (s: WireStory, key: string) => {
     saveBlob(wordDoc([s]), `unb-${s.id}.doc`, "application/msword");
+    trackDownload(`${s.headline.slice(0, 34)}… (Word)`);
     flash(key, "Saved");
   };
 
   const downloadXmlSingle = (s: WireStory, key: string) => {
     saveBlob(xmlBundle([s]), `unb-${s.id}.xml`, "application/xml");
+    trackDownload(`${s.headline.slice(0, 34)}… (XML)`);
     flash(key, "Saved");
   };
 
@@ -673,6 +724,7 @@ export default function ClientPortal() {
           await downloadMedia(m.public_id, "original");
         }
       }
+      trackDownload(`${s.headline.slice(0, 28)}… (Photos, ${items.length})`);
       flash(key, "Saved");
     } catch {
       flash(key, "Failed");
@@ -1369,9 +1421,10 @@ export default function ClientPortal() {
             </button>
           </div>
 
+          {savedSearches.length > 0 && (
           <div className="rail-card" id="savedSearchesCard" hidden={tab !== "wire"}>
             <div className="rail-title">Saved searches</div>
-            {SAVED_SEARCHES.map((item) => (
+            {savedSearches.map((item) => (
               <div
                 key={item.q}
                 className="saved-item"
@@ -1396,66 +1449,30 @@ export default function ClientPortal() {
               </div>
             ))}
           </div>
+          )}
 
           <div className="rail-card">
             <div className="rail-title">My recent downloads</div>
-            <div className="dl-item">
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                <polyline points="14 2 14 8 20 8" />
-              </svg>
-              <span className="dl-name">Rizvi returns to BNP&apos;s Nayapaltan… (Word)</span>
-              <span className="dl-time">2m</span>
-            </div>
-            <div className="dl-item">
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <rect x="3" y="3" width="18" height="18" rx="2" />
-                <circle cx="8.5" cy="8.5" r="1.5" />
-                <path d="m21 15-5-5L5 21" />
-              </svg>
-              <span className="dl-name">Bangla QR photos (ZIP, 2)</span>
-              <span className="dl-time">18m</span>
-            </div>
-            <div className="dl-item">
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <polyline points="16 18 22 12 16 6" />
-                <polyline points="8 6 2 12 8 18" />
-              </svg>
-              <span className="dl-name">Morning wire bundle (XML, 12)</span>
-              <span className="dl-time">3h</span>
-            </div>
-            <div className="dl-item">
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                <polyline points="14 2 14 8 20 8" />
-              </svg>
-              <span className="dl-name">Bishkhali riverbanks… (Word)</span>
-              <span className="dl-time">5h</span>
-            </div>
+            {recentDownloads.length === 0 ? (
+              <p className="text-xs text-[#7c7f8c] py-1">No downloads yet in this session.</p>
+            ) : (
+              recentDownloads.map((d, i) => (
+                <div className="dl-item" key={`${d.label}-${i}`}>
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                    <polyline points="14 2 14 8 20 8" />
+                  </svg>
+                  <span className="dl-name">{d.label}</span>
+                  <span className="dl-time">{d.time}</span>
+                </div>
+              ))
+            )}
           </div>
         </aside>
 
@@ -1669,6 +1686,22 @@ export default function ClientPortal() {
                 )
               )}
             </div>
+
+            {/* Expired Subscription Banner */}
+            {clientInfo && !clientInfo.tier && (
+              <div className="mb-3 p-4 rounded-xl border border-[#f0c987] bg-[#fff8ec] text-[#8a5b12] flex flex-wrap items-center justify-between gap-3 text-sm">
+                <div>
+                  <strong className="font-semibold">No active wire subscription.</strong>{" "}
+                  Your plan may have expired or is currently inactive. Contact UNB Syndication to restore live feed access.
+                </div>
+                <a
+                  href="mailto:subscription@unbnews.org"
+                  className="px-3 py-1.5 rounded-lg bg-[#16204a] text-white text-xs font-semibold hover:bg-[#202c65] transition-colors whitespace-nowrap"
+                >
+                  Contact UNB sales
+                </a>
+              </div>
+            )}
 
             {/* Loading Indicator */}
             {loadingFeed && (
@@ -1968,6 +2001,15 @@ export default function ClientPortal() {
                                   </svg>
                                   {flashStates[`zip_${s.id}`] || `Photos (${s.caps.length}) ZIP`}
                                 </button>
+                              )}
+                              {s.public_id && (
+                                <a
+                                  className="st-btn"
+                                  href={`/story/${encodeURIComponent(s.public_id)}`}
+                                  style={{ marginLeft: "auto" }}
+                                >
+                                  Open full story →
+                                </a>
                               )}
                             </div>
 

@@ -71,6 +71,22 @@ class PortalController extends Controller
                     ->orWhere('brief', $operator, $term)
                     ->orWhere('body_text', $operator, $term));
             }
+            if ($request->filled('since_minutes')) {
+                $mins = max(1, min(10080, (int) $request->query('since_minutes')));
+                $q->where('published_at', '>=', now()->subMinutes($mins));
+            }
+            if ($request->filled('media')) {
+                $mediaFilter = (string) $request->query('media');
+                if ($mediaFilter === 'photo') {
+                    $q->whereHas('media', fn ($m) => $m->whereIn('kind', ['photo', 'image']));
+                } elseif ($mediaFilter === 'video') {
+                    $q->whereHas('media', fn ($m) => $m->where('kind', 'video'));
+                } elseif ($mediaFilter === 'text') {
+                    $q->whereDoesntHave('media');
+                }
+            }
+
+            $sortDir = $request->query('sort') === 'old' ? 'asc' : 'desc';
 
             $page = max(1, (int) $request->query('page', 1));
             $limit = min(100, max(1, (int) $request->query('limit', $request->query('per_page', 20))));
@@ -80,8 +96,8 @@ class PortalController extends Controller
 
             // COS-79: batch-resolve per-asset media entitlements for this page.
             $mediaSvc = app(MediaEntitlementService::class);
-            $stories = $q->orderByDesc('published_at')
-                ->orderByDesc('id')
+            $stories = $q->orderBy('published_at', $sortDir)
+                ->orderBy('id', $sortDir)
                 ->forPage($page, $limit)
                 ->get();
 
