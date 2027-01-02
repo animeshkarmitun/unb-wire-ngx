@@ -26,7 +26,7 @@
   - `ClientService` (listing, stats, metadata, notes, lifecycle, package assignment, CSV export).
   - `ClientChannelService` (email recipients/alerts, webhooks, API keys, push settings, delivery snapshots, dormant FTP/SFTP config).
   - `ClientLicenseService` (license/download history rows & CSV export).
-- [ ] **Phase 3 — Modularize `AddNews` & `ClientsManager` (PHP + Blade)**
+- [x] **Phase 3 — Modularize `AddNews` & `ClientsManager` (PHP + Blade)** *(completed)*
   - `AddNews` traits: `HandlesWizardMedia`, `HandlesWizardDocxImport`, `HandlesWizardAi`.
   - `ClientsManager` traits: `HandlesClientPortalUsers`, `HandlesClientOnboarding`.
   - Split `clients-manager.blade.php` into `clients-drawer.blade.php`, `clients-modals.blade.php`, `clients-onboard-wizard.blade.php`.
