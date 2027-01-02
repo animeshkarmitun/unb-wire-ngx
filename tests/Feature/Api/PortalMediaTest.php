@@ -54,7 +54,7 @@ class PortalMediaTest extends TestCase
 
         $addonPkg = Package::factory()->create([
             'status' => 'active',
-            'kind' => 'addon',
+            'kind' => 'photos',
             'entitlement_filter' => ['languages' => ['en'], 'media_kinds' => ['photo']],
         ]);
 
@@ -128,7 +128,7 @@ class PortalMediaTest extends TestCase
             'status' => 'library',
             'category_id' => $catSports->id,
             'uploaded_by' => $author->id,
-            'source' => 'unb',
+            'source' => 'staff',
             'credit_line' => 'Photo: UNB',
             'caption' => 'Cricket training at Mirpur',
             'download_count' => 5,
@@ -138,7 +138,7 @@ class PortalMediaTest extends TestCase
             'status' => 'library',
             'category_id' => $catSports->id,
             'uploaded_by' => $author->id,
-            'source' => 'unb',
+            'source' => 'staff',
             'credit_line' => 'Photo: UNB',
             'caption' => 'Tigers win match in Sylhet',
             'download_count' => 42,
