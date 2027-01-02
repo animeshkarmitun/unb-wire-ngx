@@ -31,13 +31,49 @@ export interface WireStory {
 export interface ClientContext {
   name: string;
   initials: string;
-  tier: string;
-  renews_at: string;
+  tier?: string | null;
+  renews_at?: string | null;
   stories_quota: number;
   stories_used: number;
   media_quota: number;
   media_used: number;
+  userName?: string;
+  userEmail?: string;
 }
+
+export type PortalTab = "wire" | "packs" | "photos";
+
+export type WireViewMode = "cards" | "grid" | "table";
+
+export type OmniScope = "all" | "headline" | "tags" | "captions";
+
+export interface RecentDownload {
+  label: string;
+  time: string;
+}
+
+export interface LightboxItem {
+  type: "photo" | "video";
+  grad: string;
+  cap: string;
+  i?: number;
+}
+
+export interface LightboxState {
+  open: boolean;
+  storyId?: number | string;
+  items: LightboxItem[];
+  index: number;
+}
+
+export type PortalLoginUserInfo =
+  | ClientContext
+  | {
+      name?: string;
+      email?: string;
+      client?: { name?: string; initials?: string };
+    }
+  | null;
 
 export interface SavedSearch {
   name: string;
@@ -47,6 +83,9 @@ export interface SavedSearch {
 export interface PortalContextData {
   client: ClientContext;
   saved_searches: SavedSearch[];
+  features?: {
+    ftp_delivery?: boolean;
+  };
 }
 
 export interface MediaLibraryItem {
