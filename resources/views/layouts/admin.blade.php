@@ -21,13 +21,13 @@
 
     <div class="app-grid grid lg:grid-cols-[240px_1fr] min-h-screen pt-1">
         <div class="hidden lg:block">
-            <x-sidebar />
+            <x-sidebar :in-review-count="$inReviewCount" />
         </div>
 
         <div x-show="sidebarOpen" x-transition.opacity.duration.200ms x-cloak class="fixed inset-0 z-[70] lg:hidden" @click="sidebarOpen = false">
             <div class="absolute inset-0 bg-navy-900/50 backdrop-blur-sm"></div>
             <div class="absolute left-0 top-0 bottom-0 w-[260px] overflow-y-auto bg-gradient-to-b from-navy-800 to-navy-900 shadow-2xl" @click.stop>
-                <x-sidebar />
+                <x-sidebar :in-review-count="$inReviewCount" />
             </div>
         </div>
 

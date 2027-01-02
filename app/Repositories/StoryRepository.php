@@ -150,6 +150,11 @@ class StoryRepository
         return $stories;
     }
 
+    public function countByStatus(string $status): int
+    {
+        return Story::where('status', $status)->count();
+    }
+
     public function countByDateAndStatus(Carbon $date, string $status = 'published'): int
     {
         return Story::whereBetween('published_at', [$date->copy()->startOfDay(), $date->copy()->endOfDay()])

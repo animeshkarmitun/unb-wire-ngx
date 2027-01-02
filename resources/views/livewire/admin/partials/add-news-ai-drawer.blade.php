@@ -62,7 +62,7 @@
           <div class="aid-card" id="aidCardBody">
             <div class="aid-card-t">Body rewrite proposal</div>
             <div class="aid-var" style="font-size:12.5px;color:#4b4e5c">
-              {!! \Illuminate\Support\Str::limit(strip_tags($aiPack['body']), 120) !!}
+              {{ \Illuminate\Support\Str::limit(strip_tags($aiPack['body']), 120) }}
             </div>
             <div style="margin-top:9px;text-align:right">
               <button type="button" class="aid-use" wire:click="applyAi('body')" id="aidApplyBody">Apply body</button>
