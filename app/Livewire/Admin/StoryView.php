@@ -37,9 +37,7 @@ class StoryView extends Component
 
     public function mount(string $publicId, StoryRepository $stories): void
     {
-        $this->story = $stories->findWithAllRelations(
-            Story::where('public_id', $publicId)->firstOrFail()->id
-        );
+        $this->story = $stories->findWithAllRelationsByPublicId($publicId);
     }
 
     public function getCanViewHistoryProperty(): bool

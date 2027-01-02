@@ -2,8 +2,6 @@
 
 namespace App\Livewire\Admin;
 
-use App\Models\MediaAsset;
-use App\Models\Story;
 use App\Repositories\MediaRepository;
 use App\Repositories\StoryRepository;
 use App\Services\RbacService;
@@ -81,13 +79,12 @@ class ApPhotoManager extends Component
      */
     private function refreshSyncStatus(): void
     {
-        $last = MediaAsset::where('source', 'ap')->max('created_at');
+        $mediaRepo = app(MediaRepository::class);
+        $last = $mediaRepo->latestApSyncAt();
         $this->lastSyncTime = $last
             ? Carbon::parse($last)->setTimezone('Asia/Dhaka')->format('g:i A')
             : 'never';
-        $this->todaySyncCount = MediaAsset::where('source', 'ap')
-            ->whereDate('created_at', now()->toDateString())
-            ->count();
+        $this->todaySyncCount = $mediaRepo->apCountOnDate(now()->toDateString());
     }
 
     public function updatedSearch(): void
@@ -148,7 +145,7 @@ class ApPhotoManager extends Component
         $storyRepo = app(StoryRepository::class);
         $story = $storyId
             ? $storyRepo->findWithMinimal($storyId)
-            : Story::whereIn('status', ['draft', 'in_review'])->latest()->first();
+            : $storyRepo->latestEditableStory();
 
         if ($story) {
             $story->media()->syncWithoutDetaching([
@@ -168,9 +165,10 @@ class ApPhotoManager extends Component
     {
         app(RbacService::class)->assertCan(auth()->user(), 'media', 'view');
 
-        $asset = app(MediaRepository::class)->findById($assetId);
+        $mediaRepo = app(MediaRepository::class);
+        $asset = $mediaRepo->findById($assetId);
         if ($asset) {
-            $asset->increment('download_count');
+            $mediaRepo->incrementDownloadCount($asset);
             $this->dispatch('toast', message: 'Downloading original AP photo: '.Str::limit($asset->caption ?: $asset->title, 35));
         }
     }
@@ -191,57 +189,22 @@ class ApPhotoManager extends Component
 
     public function render(): View
     {
-        $q = MediaAsset::where('source', 'ap');
+        $mediaRepo = app(MediaRepository::class);
+        $search = $mediaRepo->searchApAssets(
+            $this->category,
+            $this->subCategory,
+            $this->tag,
+            $this->search,
+            $this->perPage,
+        );
+        $assets = $search['assets'];
+        $filteredTotal = $search['filteredTotal'];
+        $totalApCount = $mediaRepo->totalApCount();
 
-        // Category filter
-        if ($this->category !== 'all') {
-            $cat = strtolower($this->category);
-            $q->where(function ($sub) use ($cat) {
-                $sub->where('event_label', $cat)
-                    ->orWhere('caption', 'like', "%{$cat}%")
-                    ->orWhere('en_tags', 'like', "%{$cat}%");
-            });
-        }
-
-        // Subcategory filter
-        if ($this->subCategory !== 'all') {
-            $sub = $this->subCategory;
-            $q->where(function ($query) use ($sub) {
-                $query->where('location_city', 'like', "%{$sub}%")
-                    ->orWhere('location_country', 'like', "%{$sub}%")
-                    ->orWhere('en_tags', 'like', "%{$sub}%");
-            });
-        }
-
-        // Tag filter
-        if ($this->tag !== '') {
-            $t = trim($this->tag);
-            $q->where(function ($query) use ($t) {
-                $query->where('en_tags', 'like', "%{$t}%")
-                    ->orWhere('caption', 'like', "%{$t}%");
-            });
-        }
-
-        // Search filter
-        if ($this->search !== '') {
-            $s = trim($this->search);
-            $q->where(function ($query) use ($s) {
-                $query->where('title', 'like', "%{$s}%")
-                    ->orWhere('caption', 'like', "%{$s}%")
-                    ->orWhere('location_city', 'like', "%{$s}%")
-                    ->orWhere('location_country', 'like', "%{$s}%")
-                    ->orWhere('event_label', 'like', "%{$s}%");
-            });
-        }
-
-        $filteredTotal = (clone $q)->count();
-        $totalApCount = MediaAsset::where('source', 'ap')->count();
-
-        $assets = $q->orderByDesc('captured_at')->orderByDesc('created_at')->take($this->perPage)->get();
         $visibleCount = $assets->count();
         $remainingCount = max(0, $filteredTotal - $visibleCount);
 
-        $selected = $this->selectedId ? app(MediaRepository::class)->findById($this->selectedId) : null;
+        $selected = $this->selectedId ? $mediaRepo->findById($this->selectedId) : null;
 
         $syncLogs = [];
 

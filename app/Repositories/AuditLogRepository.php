@@ -3,6 +3,7 @@
 namespace App\Repositories;
 
 use App\Models\AuditLog;
+use App\Models\User;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -87,5 +88,19 @@ class AuditLogRepository
     public function recent(int $limit = 15): Collection
     {
         return DB::table('audit_logs')->orderByDesc('created_at')->orderByDesc('id')->limit($limit)->get();
+    }
+
+    /**
+     * @param  iterable<int, int|string>  $ids
+     * @return array<int|string, string>
+     */
+    public function actorNamesByIds(iterable $ids): array
+    {
+        $idList = collect($ids)->filter()->unique()->values()->all();
+        if ($idList === []) {
+            return [];
+        }
+
+        return User::whereIn('id', $idList)->pluck('name', 'id')->all();
     }
 }

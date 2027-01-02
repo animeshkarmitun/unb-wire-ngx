@@ -108,6 +108,46 @@ class AiService
             : [];
     }
 
+    public function monthlyUsageSummary(int $monthlyCap): array
+    {
+        $monthStart = now()->startOfMonth()->toDateString();
+        $rollups = DB::table('ai_token_usage_daily')
+            ->where('date', '>=', $monthStart)
+            ->get();
+
+        $tokensEn = (int) $rollups->where('scope', 'desk:en')->sum('tokens');
+        $tokensBn = (int) $rollups->where('scope', 'desk:bn')->sum('tokens');
+        $tokensPhotos = (int) $rollups->where('scope', 'photos')->sum('tokens');
+        $totalTokens = $tokensEn + $tokensBn + $tokensPhotos;
+
+        $callsEn = (int) DB::table('ai_generations')
+            ->join('stories', 'stories.id', '=', 'ai_generations.story_id')
+            ->where('ai_generations.created_at', '>=', $monthStart)
+            ->where('stories.language', 'en')
+            ->count();
+        $callsBn = (int) DB::table('ai_generations')
+            ->join('stories', 'stories.id', '=', 'ai_generations.story_id')
+            ->where('ai_generations.created_at', '>=', $monthStart)
+            ->where('stories.language', 'bn')
+            ->count();
+        $callsPhotos = 0;
+
+        $costEst = round($totalTokens / 1000 * 13.4);
+        $usagePercent = $monthlyCap > 0 ? min(100, (int) round(($totalTokens / $monthlyCap) * 100)) : 0;
+
+        return [
+            'totalTokens' => $totalTokens,
+            'tokensEn' => $tokensEn,
+            'tokensBn' => $tokensBn,
+            'tokensPhotos' => $tokensPhotos,
+            'callsEn' => $callsEn,
+            'callsBn' => $callsBn,
+            'callsPhotos' => $callsPhotos,
+            'costEst' => $costEst,
+            'usagePercent' => $usagePercent,
+        ];
+    }
+
     public function recordAppliedEvent(Story $story, string $field, ?int $actorId = null): void
     {
         $story->events()->create([

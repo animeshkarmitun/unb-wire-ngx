@@ -2,7 +2,7 @@
 
 namespace App\Livewire\Admin;
 
-use App\Models\Client;
+use App\Repositories\ClientRepository;
 use App\Repositories\DeliveryRepository;
 use App\Services\RbacService;
 use Illuminate\Contracts\View\View;
@@ -80,7 +80,7 @@ class DistributionLog extends Component
             $this->dateTo !== '' ? $this->dateTo.' 23:59:59' : null,
         );
         $stats = $repo->getDistributionCounts();
-        $clients = Client::orderBy('name')->get(['id', 'name']);
+        $clients = app(ClientRepository::class)->allOrdered(['id', 'name']);
 
         return view('livewire.admin.distribution-log', compact('deliveries', 'stats', 'clients'));
     }

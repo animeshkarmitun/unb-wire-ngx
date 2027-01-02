@@ -2,8 +2,6 @@
 
 namespace App\Livewire\Admin;
 
-use App\Models\Story;
-use App\Models\User;
 use App\Services\AuditQueryService;
 use App\Services\RbacService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -76,25 +74,12 @@ class AuditLogBrowser extends Component
 
     public function render(): View
     {
-        // COS-67: resolve actor names for the current page (no "User #N" labels).
-        $results = $this->results;
-        $ids = $results->getCollection()->pluck('actor_id')->filter()->unique();
-        $actorNames = $ids->isEmpty()
-            ? []
-            : User::whereIn('id', $ids)->pluck('name', 'id')->all();
-
-        $storyIds = $results->getCollection()
-            ->where('entity_type', 'Story')
-            ->pluck('entity_id')
-            ->filter()
-            ->unique();
-        $storyPublicIds = $storyIds->isEmpty()
-            ? []
-            : Story::whereIn('id', $storyIds)->pluck('public_id', 'id')->all();
+        // COS-67: resolve actor names and story public IDs for the current page.
+        $ctx = app(AuditQueryService::class)->resolvePageContext($this->results);
 
         return view('livewire.admin.audit-log-browser', [
-            'actorNames' => $actorNames,
-            'storyPublicIds' => $storyPublicIds,
+            'actorNames' => $ctx['actorNames'],
+            'storyPublicIds' => $ctx['storyPublicIds'],
         ])->layout('components.layouts.admin');
     }
 }

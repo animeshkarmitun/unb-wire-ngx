@@ -75,6 +75,40 @@ class StoryRepository
             ->first();
     }
 
+    public function findByPublicIdOrFail(string $publicId): Story
+    {
+        return Story::where('public_id', $publicId)->firstOrFail();
+    }
+
+    public function findWithAllRelationsByPublicId(string $publicId): Story
+    {
+        return Story::with([
+            'category', 'subCategory', 'owner.role',
+            'assignedEditor', 'creator', 'tags', 'media',
+            'versions.creator', 'notes.user', 'events.actor',
+            'deliveries',
+        ])->where('public_id', $publicId)->firstOrFail();
+    }
+
+    public function latestEditableStory(): ?Story
+    {
+        return Story::whereIn('status', ['draft', 'in_review'])->latest()->first();
+    }
+
+    /**
+     * @param  iterable<int, int|string>  $ids
+     * @return array<int|string, string>
+     */
+    public function publicIdsByIds(iterable $ids): array
+    {
+        $idList = collect($ids)->filter()->unique()->values()->all();
+        if ($idList === []) {
+            return [];
+        }
+
+        return Story::whereIn('id', $idList)->pluck('public_id', 'id')->all();
+    }
+
     public function findPublishedByPublicId(string $publicId): ?Story
     {
         return Story::with(['category', 'tags', 'media'])
