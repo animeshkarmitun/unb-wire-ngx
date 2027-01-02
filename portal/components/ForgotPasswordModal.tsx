@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { LARAVEL_API_BASE } from '../lib/config';
 
 export default function ForgotPasswordModal({
   isOpen,
@@ -24,8 +25,7 @@ export default function ForgotPasswordModal({
     setError('');
 
     try {
-      const baseUrl = process.env.NEXT_PUBLIC_LARAVEL_URL ?? 'http://localhost:8000';
-      const res = await fetch(`${baseUrl}/api/v1/portal/forgot-password`, {
+      const res = await fetch(`${LARAVEL_API_BASE}/api/v1/portal/forgot-password`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -40,8 +40,8 @@ export default function ForgotPasswordModal({
       }
 
       setSent(true);
-    } catch (err: any) {
-      setError(err.message || 'Failed to send reset link');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to send reset link');
     } finally {
       setLoading(false);
     }

@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
+
+const emptySubscribe = () => () => {};
 
 export default function LocalTime({
   value,
@@ -11,17 +13,17 @@ export default function LocalTime({
   fallback?: string;
   locale?: string;
 }) {
-  const [text, setText] = useState<string>(fallback);
+  const isClient = useSyncExternalStore(emptySubscribe, () => true, () => false);
 
-  useEffect(() => {
-    if (!value) return;
+  let text = fallback;
+  if (isClient && value) {
     const d = new Date(value);
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
     const loc = locale ?? "en-US";
     const local = d.toLocaleString(loc, { timeZone: tz, hour12: true });
     const dhaka = d.toLocaleTimeString(loc, { timeZone: "Asia/Dhaka", hour: "numeric", minute: "2-digit", hour12: true });
-    setText(`${local} · Dhaka ${dhaka}`);
-  }, [value, locale]);
+    text = `${local} · Dhaka ${dhaka}`;
+  }
 
   return (
     <span suppressHydrationWarning data-testid="local-time">

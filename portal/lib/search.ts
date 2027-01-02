@@ -1,5 +1,6 @@
 import { Meilisearch } from "meilisearch";
 import { combinedAuthHeaders } from "./auth";
+import { LARAVEL_API_BASE } from "./config";
 
 let client: Meilisearch | null = null;
 let tenantToken: string | null = null;
@@ -22,7 +23,7 @@ export async function getSearchClient(): Promise<{ client: Meilisearch; token: s
 
   if (client && tenantToken) return { client, token: tenantToken };
   try {
-    const res = await fetch(`${process.env.NEXT_PUBLIC_LARAVEL_URL ?? "http://localhost:8000"}/api/v1/portal/search-token`, {
+    const res = await fetch(`${LARAVEL_API_BASE}/api/v1/portal/search-token`, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...headers },
       cache: "no-store",

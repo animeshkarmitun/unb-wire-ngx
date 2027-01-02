@@ -2,10 +2,10 @@ import Echo from 'laravel-echo';
 import Pusher from 'pusher-js';
 
 if (typeof window !== 'undefined') {
-    (window as any).Pusher = Pusher;
+    (window as unknown as { Pusher: typeof Pusher }).Pusher = Pusher;
 }
 
-export function createEcho(): Echo<any> | null {
+export function createEcho(): Echo<'reverb'> | null {
     if (typeof window === 'undefined') return null;
     return new Echo({
         broadcaster: 'reverb',

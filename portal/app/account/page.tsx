@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import { portalFetch } from "../../lib/api";
+import { getApiErrorMessage, portalFetch } from "../../lib/api";
 
 interface Profile {
   id: number;
@@ -56,11 +56,8 @@ export default function AccountPage() {
       setEditing(false);
       setSaveMsg("Profile updated");
       setTimeout(() => setSaveMsg(null), 3000);
-    } catch (err: any) {
-      const msg = err?.body?.errors
-        ? Object.values(err.body.errors).flat().join(", ")
-        : "Failed to update profile";
-      setSaveMsg(msg);
+    } catch (err: unknown) {
+      setSaveMsg(getApiErrorMessage(err, "Failed to update profile"));
     } finally {
       setSaving(false);
     }
@@ -97,11 +94,8 @@ export default function AccountPage() {
       setNewPw("");
       setConfirmPw("");
       setTimeout(() => setPwMsg(null), 3000);
-    } catch (err: any) {
-      const msg = err?.body?.errors
-        ? Object.values(err.body.errors).flat().join(", ")
-        : err?.body?.message || "Failed to change password";
-      setPwError(msg);
+    } catch (err: unknown) {
+      setPwError(getApiErrorMessage(err, "Failed to change password"));
     } finally {
       setPwSaving(false);
     }

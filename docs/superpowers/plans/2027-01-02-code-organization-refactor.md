@@ -32,6 +32,6 @@
   - Split `clients-manager.blade.php` into `clients-drawer.blade.php`, `clients-modals.blade.php`, `clients-onboard-wizard.blade.php`.
 - [x] **Phase 4 — Modularize `resources/js/wizard/wizard-main.js` (`1,379` lines → ES modules)** *(completed)*
   - Split into `stepper-review.js`, `quill-toolbar.js`, `find-replace.js`, `wizard-modals.js`, `archive-picker.js` wired from `wizard-main.js`.
-- [ ] **Phase 5 — Next.js Portal Full ESLint Green-Out & Shared Config**
+- [x] **Phase 5 — Next.js Portal Full ESLint Green-Out & Shared Config** *(completed)*
   - Centralize `LARAVEL_API_BASE` & `ADMIN_URL` in `portal/lib/config.ts`, extract `toWireStory()` in `StoryDetailClient.tsx`.
   - Fix all remaining `22` ESLint errors + `1` warning across `portal/` so `npm run lint` exits `0`.
