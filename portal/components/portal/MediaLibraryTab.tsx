@@ -1,13 +1,16 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { downloadMedia } from "../../lib/download";
+import { combinedAuthHeaders } from "../../lib/auth";
+import { LARAVEL_API_BASE } from "../../lib/config";
+import { downloadMedia, exportMediaZip } from "../../lib/download";
 import { GRADS } from "../../lib/format";
 import type { MediaLibraryItem, WireStory } from "../../app/types";
+import MediaThumb from "./MediaThumb";
 
 interface MediaLibraryTabProps {
   isActive: boolean;
-  stories: WireStory[];
+  stories?: WireStory[];
   mlSearch: string;
   onMlSearchChange: (q: string) => void;
   flashStates: Record<string, string>;
@@ -16,9 +19,67 @@ interface MediaLibraryTabProps {
   onConsumeMediaQuota: (count: number) => void;
 }
 
+interface PortalMediaApiItem {
+  public_id: string;
+  src?: "unb" | "ap";
+  type?: "photo" | "video";
+  cap?: string;
+  credit?: string;
+  by?: string;
+  date?: string | null;
+  loc?: string;
+  dim?: string;
+  cat?: string;
+  ent?: "inc" | "addon" | "lock" | "ex" | "emb";
+  download_count?: number;
+  thumb_url?: string | null;
+  preview_url?: string | null;
+  story_public_id?: string | null;
+  story_headline?: string | null;
+}
+
+interface PortalMediaApiResponse {
+  data?: PortalMediaApiItem[];
+  meta?: {
+    current_page?: number;
+    last_page?: number;
+    per_page?: number;
+    total?: number;
+  };
+}
+
+function mapApiMedia(item: PortalMediaApiItem, idx: number): MediaLibraryItem {
+  const formattedDate = item.date
+    ? (() => {
+        const d = new Date(item.date);
+        return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString();
+      })()
+    : "—";
+
+  return {
+    id: item.public_id,
+    src: item.src === "ap" ? "ap" : "unb",
+    type: item.type === "video" ? "video" : "photo",
+    grad: GRADS[idx % 8],
+    cap: item.cap || "UNB Media",
+    credit: item.credit || "UNB",
+    by: item.by || item.credit || "UNB",
+    date: formattedDate,
+    d: idx,
+    loc: item.loc || "",
+    dim: item.dim || "Original",
+    ent: item.ent || "inc",
+    cat: item.cat || "Bangladesh",
+    thumb_url: item.thumb_url ?? null,
+    preview_url: item.preview_url ?? null,
+    story_public_id: item.story_public_id ?? null,
+    story_headline: item.story_headline ?? null,
+    download_count: typeof item.download_count === "number" ? item.download_count : 0,
+  };
+}
+
 export default function MediaLibraryTab({
   isActive,
-  stories,
   mlSearch,
   onMlSearchChange,
   flashStates,
@@ -26,7 +87,7 @@ export default function MediaLibraryTab({
   onSelectAsset,
   onConsumeMediaQuota,
 }: MediaLibraryTabProps) {
-  const [mlShown, setMlShown] = useState<number>(24);
+  const [mlPage, setMlPage] = useState<number>(1);
   const [mlSrc, setMlSrc] = useState<string>("all");
   const [mlFilterOpen, setMlFilterOpen] = useState<boolean>(false);
   const [mlCat, setMlCat] = useState<string>("All");
@@ -35,85 +96,126 @@ export default function MediaLibraryTab({
   const [mlSort, setMlSort] = useState<"new" | "old">("new");
   const [mlDensity, setMlDensity] = useState<"cozy" | "compact">("cozy");
   const [selectedMedia, setSelectedMedia] = useState<Set<string>>(new Set());
+
+  const [items, setItems] = useState<MediaLibraryItem[]>([]);
+  const [totalAssets, setTotalAssets] = useState<number>(0);
+  const [lastPage, setLastPage] = useState<number>(1);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState<number>(0);
+
   const sentinelRef = useRef<HTMLDivElement>(null);
 
-  const allMedia = useMemo<MediaLibraryItem[]>(() => {
-    const items: MediaLibraryItem[] = [];
-    stories.forEach((s, sIdx) => {
-      (s.media ?? []).forEach((m, mIdx) => {
-        if (!m.public_id) return;
-        const credit = m.credit || "UNB";
-        items.push({
-          id: m.public_id,
-          src: credit.toUpperCase().includes("AP") ? "ap" : "unb",
-          type: m.kind === "video" ? "video" : "photo",
-          grad: GRADS[(sIdx + mIdx) % 8],
-          cap: m.caption || s.headline,
-          credit,
-          by: credit,
-          date: s.published_at ? new Date(s.published_at).toLocaleDateString() : "—",
-          d: sIdx,
-          loc: "",
-          dim: "Original",
-          ent: "inc",
-          cat: s.category || "Bangladesh",
-        });
-      });
-    });
-    return items;
-  }, [stories]);
-
-  const filteredMediaList = useMemo(() => {
-    let list = allMedia.filter((m) => {
-      if (mlSrc !== "all" && m.src !== mlSrc) return false;
-      if (mlCat !== "All" && m.cat !== mlCat) return false;
-      if (mlDate !== "all" && m.d > +mlDate) return false;
-      if (mlEnt === "dl" && !["inc", "ex", "addon"].includes(m.ent)) return false;
-      if (mlEnt !== "all" && mlEnt !== "dl" && m.ent !== mlEnt) return false;
-      if (
-        mlSearch &&
-        !(m.cap + " " + m.by + " " + m.loc + " " + m.cat).toLowerCase().includes(mlSearch)
-      ) {
-        return false;
-      }
-      return true;
-    });
-
-    if (mlSort === "old") {
-      list = [...list].reverse();
-    }
-    return list;
-  }, [allMedia, mlSrc, mlCat, mlDate, mlEnt, mlSearch, mlSort]);
+  const filterKey = `${mlSrc}|${mlCat}|${mlDate}|${mlSort}|${mlSearch.trim()}`;
+  const [prevFilterKey, setPrevFilterKey] = useState<string>(filterKey);
+  if (filterKey !== prevFilterKey) {
+    setPrevFilterKey(filterKey);
+    if (mlPage !== 1) setMlPage(1);
+    if (selectedMedia.size > 0) setSelectedMedia(new Set());
+  }
 
   useEffect(() => {
-    if (!sentinelRef.current || !isActive) return;
+    if (!isActive) return;
+
+    const params = new URLSearchParams();
+    params.set("page", String(mlPage));
+    params.set("limit", "24");
+    if (mlSrc !== "all") params.set("source", mlSrc);
+    if (mlCat !== "All") params.set("category", mlCat);
+    if (mlDate !== "all") params.set("since_days", mlDate);
+    if (mlSort === "old") params.set("sort", "old");
+    const q = mlSearch.trim();
+    if (q) params.set("search", q);
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      setLoading(true);
+      setError(null);
+      fetch(`${LARAVEL_API_BASE}/api/v1/portal/media?${params.toString()}`, {
+        headers: { ...combinedAuthHeaders() },
+        signal: controller.signal,
+      })
+        .then(async (res) => {
+          if (!res.ok) {
+            throw new Error(`Media library request failed (${res.status})`);
+          }
+          return (await res.json()) as PortalMediaApiResponse;
+        })
+        .then((data) => {
+          if (controller.signal.aborted) return;
+          const mapped = (data.data ?? []).map((item, idx) =>
+            mapApiMedia(item, (mlPage - 1) * 24 + idx)
+          );
+          setItems((prev) => {
+            if (mlPage === 1) return mapped;
+            const seen = new Set(prev.map((p) => p.id));
+            return [...prev, ...mapped.filter((m) => !seen.has(m.id))];
+          });
+          setTotalAssets(data.meta?.total ?? mapped.length);
+          setLastPage(data.meta?.last_page ?? 1);
+          setError(null);
+        })
+        .catch((err: unknown) => {
+          if (!(err instanceof Error && err.name === "AbortError")) {
+            setError("Could not load media library assets. Please try again.");
+            if (mlPage === 1) setItems([]);
+          }
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLoading(false);
+        });
+    }, 250);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [isActive, mlPage, mlSrc, mlCat, mlDate, mlSort, mlSearch, reloadKey]);
+
+  const visibleItems = useMemo(() => {
+    if (mlEnt === "all") return items;
+    if (mlEnt === "dl") return items.filter((m) => ["inc", "ex", "addon"].includes(m.ent));
+    return items.filter((m) => m.ent === mlEnt);
+  }, [items, mlEnt]);
+
+  useEffect(() => {
+    if (!sentinelRef.current || !isActive || loading || mlPage >= lastPage) return;
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries[0].isIntersecting) {
-          setMlShown((curr) => curr + 24);
+          setMlPage((curr) => (curr < lastPage ? curr + 1 : curr));
         }
       },
-      { rootMargin: "500px" }
+      { rootMargin: "400px" }
     );
     observer.observe(sentinelRef.current);
     return () => observer.disconnect();
-  }, [isActive]);
+  }, [isActive, loading, mlPage, lastPage]);
 
   const handleBasketZip = async () => {
-    const items = allMedia.filter(
+    const selected = items.filter(
       (m) => selectedMedia.has(m.id) && m.type === "photo" && m.ent !== "lock" && m.ent !== "emb"
     );
-    if (!items.length) {
+    if (!selected.length) {
       onFlash("basketZip", "Select downloadable photos first");
       return;
     }
     onFlash("basketZip", "Downloading…");
     try {
-      for (let i = 0; i < items.length; i++) {
-        await downloadMedia(items[i].id, "original");
+      if (selected.length === 1) {
+        await downloadMedia(selected[0].id, "original");
+      } else {
+        const status = await exportMediaZip(
+          selected.map((m) => m.id),
+          "original"
+        );
+        if (status === "queued") {
+          onFlash("basketZip", "Queued");
+          return;
+        }
       }
       onFlash("basketZip", "Saved");
-      const regularPhotos = items.filter((m) => m.ent !== "addon").length;
+      const regularPhotos = selected.filter((m) => m.ent !== "addon").length;
       onConsumeMediaQuota(regularPhotos);
     } catch {
       onFlash("basketZip", "Failed");
@@ -135,7 +237,7 @@ export default function MediaLibraryTab({
               data-src={s}
               onClick={() => {
                 setMlSrc(s);
-                setMlShown(24);
+                setMlPage(1);
               }}
             >
               {s === "all" ? "All sources" : s.toUpperCase()}
@@ -157,11 +259,12 @@ export default function MediaLibraryTab({
           <input
             type="text"
             id="mlSearch"
+            aria-label="Search media library"
             value={mlSearch}
             placeholder="Search captions, photographers, locations…"
             onChange={(e) => {
-              onMlSearchChange(e.target.value.toLowerCase());
-              setMlShown(24);
+              onMlSearchChange(e.target.value);
+              setMlPage(1);
             }}
           />
         </div>
@@ -194,6 +297,7 @@ export default function MediaLibraryTab({
           <button
             type="button"
             className={`density-btn ${mlDensity === "cozy" ? "active" : ""}`}
+            aria-label="Comfortable view"
             title="Comfortable view"
             onClick={() => setMlDensity("cozy")}
           >
@@ -207,6 +311,7 @@ export default function MediaLibraryTab({
           <button
             type="button"
             className={`density-btn ${mlDensity === "compact" ? "active" : ""}`}
+            aria-label="Compact view"
             title="Compact view"
             onClick={() => setMlDensity("compact")}
           >
@@ -229,10 +334,11 @@ export default function MediaLibraryTab({
         <select
           className="ml-sel"
           id="mlCat"
+          aria-label="Filter by category"
           value={mlCat}
           onChange={(e) => {
             setMlCat(e.target.value);
-            setMlShown(24);
+            setMlPage(1);
           }}
         >
           <option value="All">All categories</option>
@@ -242,15 +348,16 @@ export default function MediaLibraryTab({
           <option>Sports</option>
           <option>Business</option>
           <option>Environment</option>
+          <option>Weather</option>
         </select>
 
         <select
           className="ml-sel"
           id="mlEnt"
+          aria-label="Filter by access level"
           value={mlEnt}
           onChange={(e) => {
             setMlEnt(e.target.value);
-            setMlShown(24);
           }}
         >
           <option value="all">All access levels</option>
@@ -263,23 +370,28 @@ export default function MediaLibraryTab({
         <select
           className="ml-sel"
           id="mlDate"
+          aria-label="Filter by date"
           value={mlDate}
           onChange={(e) => {
             setMlDate(e.target.value);
-            setMlShown(24);
+            setMlPage(1);
           }}
         >
           <option value="all">Any time</option>
-          <option value="1">Last 48 hours</option>
+          <option value="2">Last 48 hours</option>
           <option value="7">Last 7 days</option>
-          <option value="20">Last 3 weeks</option>
+          <option value="21">Last 3 weeks</option>
         </select>
 
         <select
           className="ml-sel"
           id="mlSort"
+          aria-label="Sort media"
           value={mlSort}
-          onChange={(e) => setMlSort(e.target.value as "new" | "old")}
+          onChange={(e) => {
+            setMlSort(e.target.value as "new" | "old");
+            setMlPage(1);
+          }}
         >
           <option value="new">Newest first</option>
           <option value="old">Oldest first</option>
@@ -294,7 +406,7 @@ export default function MediaLibraryTab({
               setMlCat("All");
               setMlEnt("all");
               setMlDate("all");
-              setMlShown(24);
+              setMlPage(1);
             }}
           >
             Reset filters
@@ -302,12 +414,26 @@ export default function MediaLibraryTab({
         )}
       </div>
 
+      {error && !loading && (
+        <div
+          role="alert"
+          className="mb-3 p-4 rounded-xl border border-red-200 bg-red-50 text-red-700 flex flex-wrap items-center justify-between gap-3 text-sm"
+        >
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => setReloadKey((k) => k + 1)}
+            className="px-3 py-1.5 rounded-lg bg-[#e5484d] text-white text-xs font-semibold hover:bg-[#d13438] transition-colors cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       <div className="ml-count" id="mlCount">
-        {filteredMediaList.length > 0 && (
+        {totalAssets > 0 && (
           <>
-            Showing <b>{Math.min(mlShown, filteredMediaList.length)}</b> of{" "}
-            <b>{filteredMediaList.length.toLocaleString()}</b> matching · 2,847 assets in your
-            library
+            Showing <b>{visibleItems.length}</b> of <b>{totalAssets.toLocaleString()}</b> assets
           </>
         )}
       </div>
@@ -346,12 +472,12 @@ export default function MediaLibraryTab({
       </div>
 
       <div className={`ml-grid ${mlDensity === "compact" ? "compact" : ""}`} id="mediaGrid">
-        {filteredMediaList.length === 0 ? (
+        {visibleItems.length === 0 && !loading && !error ? (
           <div className="feed-empty" style={{ gridColumn: "1/-1" }}>
             No media matches your filters — try widening the date range or clearing the search.
           </div>
         ) : (
-          filteredMediaList.slice(0, mlShown).map((m) => {
+          visibleItems.map((m) => {
             const isSelected = selectedMedia.has(m.id);
             const entText =
               m.ent === "inc"
@@ -371,11 +497,17 @@ export default function MediaLibraryTab({
                 onClick={() => onSelectAsset(m)}
               >
                 <div className={`ml-thumb ${m.grad}`}>
+                  <MediaThumb
+                    src={m.thumb_url || m.preview_url}
+                    alt={m.cap}
+                    isVideo={m.type === "video"}
+                  />
                   <span className={`ml-src ${m.src === "ap" ? "ap" : ""}`}>
                     {m.src.toUpperCase()}
                   </span>
                   <input
                     type="checkbox"
+                    aria-label={`Select media: ${m.cap}`}
                     className="ml-check"
                     checked={isSelected}
                     onClick={(e) => e.stopPropagation()}
@@ -392,31 +524,8 @@ export default function MediaLibraryTab({
                       });
                     }}
                   />
-                  {m.type === "video" ? (
-                    <>
-                      <svg
-                        className="big"
-                        viewBox="0 0 24 24"
-                        fill="rgba(255,255,255,0.9)"
-                        stroke="none"
-                      >
-                        <polygon points="7 4 20 12 7 20 7 4" />
-                      </svg>
-                      <span className="ml-dur">{m.dim.split("· ")[1] || "01:00"}</span>
-                    </>
-                  ) : (
-                    <svg
-                      className="big"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      strokeWidth="1.4"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <rect x="3" y="3" width="18" height="18" rx="2" />
-                      <circle cx="8.5" cy="8.5" r="1.5" />
-                      <polyline points="21 15 16 10 5 21" />
-                    </svg>
+                  {m.type === "video" && (
+                    <span className="ml-dur">{m.dim.includes("·") ? m.dim.split("· ")[1] : m.dim}</span>
                   )}
                   {m.ent === "emb" && (
                     <div className="ml-embargo">
@@ -431,15 +540,23 @@ export default function MediaLibraryTab({
                         <path d="M7 11V7a5 5 0 0 1 10 0v4" />
                       </svg>
                       <span>Embargoed</span>
-                      <span className="t">Available in 2h 14m</span>
                     </div>
                   )}
                 </div>
 
                 <div className="ml-body">
-                  <a className="ml-cap">{m.cap}</a>
+                  <button
+                    type="button"
+                    className="ml-cap"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectAsset(m);
+                    }}
+                  >
+                    {m.cap}
+                  </button>
                   <div className="ml-meta">
-                    {m.by} · {m.loc} · {m.date}
+                    {[m.by, m.loc, m.date].filter(Boolean).join(" · ")}
                   </div>
                   <span className={`ml-ent ${m.ent}`}>{entText}</span>
                 </div>
@@ -450,10 +567,12 @@ export default function MediaLibraryTab({
       </div>
 
       <div className="ml-load" id="mlSentinel" ref={sentinelRef}>
-        {mlShown < filteredMediaList.length
-          ? "Loading more as you scroll…"
-          : filteredMediaList.length > 24
-          ? "That's everything matching — refine filters to dig into the rest of the archive"
+        {loading
+          ? "Loading media assets…"
+          : mlPage < lastPage
+          ? "Scroll for more assets…"
+          : visibleItems.length > 0
+          ? "That's everything matching your filters"
           : null}
       </div>
     </div>

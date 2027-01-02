@@ -1,10 +1,12 @@
 export interface WireMedia {
-  id: number;
+  id?: number;
   public_id: string;
   caption: string;
   kind: string;
   credit?: string;
   dur?: string;
+  thumb_url?: string | null;
+  preview_url?: string | null;
 }
 
 export interface WireStory {
@@ -19,6 +21,8 @@ export interface WireStory {
   published_at: string;
   status: string;
   is_breaking: boolean;
+  is_corrected?: boolean;
+  corrected_at?: string | null;
   tags: string[];
   caps: string[];
   media?: WireMedia[];
@@ -57,6 +61,9 @@ export interface LightboxItem {
   grad: string;
   cap: string;
   i?: number;
+  publicId?: string;
+  thumb_url?: string | null;
+  preview_url?: string | null;
 }
 
 export interface LightboxState {
@@ -102,6 +109,11 @@ export interface MediaLibraryItem {
   dim: string;
   ent: 'inc' | 'addon' | 'lock' | 'ex' | 'emb';
   cat: string;
+  thumb_url?: string | null;
+  preview_url?: string | null;
+  story_public_id?: string | null;
+  story_headline?: string | null;
+  download_count?: number;
 }
 
 export interface GalleryItem {

@@ -1,14 +1,17 @@
 "use client";
 
+import Link from "next/link";
 import React from "react";
-import { CAT_CLASS, GRADS, timeAgo } from "../../lib/format";
+import { CAT_CLASS, formatDualTime, GRADS, htmlToParagraphs, timeAgo } from "../../lib/format";
 import type { WireStory } from "../../app/types";
+import MediaThumb from "./MediaThumb";
 
 interface WireGridViewProps {
   stories: WireStory[];
   selectedStories: Set<number | string>;
   expandedGrid: Set<number | string>;
   freshIds: Set<number | string>;
+  flashStates: Record<string, string>;
   onToggleSelect: (id: number | string, checked: boolean) => void;
   onToggleExpand: (s: WireStory) => void;
   onSelectTag: (tag: string) => void;
@@ -24,6 +27,7 @@ export default function WireGridView({
   selectedStories,
   expandedGrid,
   freshIds,
+  flashStates,
   onToggleSelect,
   onToggleExpand,
   onSelectTag,
@@ -43,50 +47,46 @@ export default function WireGridView({
           const isOpen = expandedGrid.has(s.id);
           const isFresh = freshIds.has(s.id);
           const tags = s.tags.slice(0, 2);
+          const copyDone = Boolean(flashStates[`copy_${s.id}`]);
+          const wordDone = Boolean(flashStates[`word_${s.id}`]);
+          const xmlDone = Boolean(flashStates[`xml_${s.id}`]);
+          const zipDone = Boolean(flashStates[`zip_${s.id}`]);
 
           return (
             <div
               key={s.id}
-              className={`wg-card${isSelected ? " selected" : ""}${isFresh ? " fresh" : ""}${
-                isOpen ? " open" : ""
-              }${isLocked ? " locked" : ""}`}
+              className={`wg-card${isSelected ? " selected" : ""}${
+                s.is_breaking ? " breaking" : ""
+              }${isFresh ? " fresh" : ""}${isOpen ? " open" : ""}${isLocked ? " locked" : ""}`}
               data-id={s.id}
             >
               <label className="wg-check">
                 <input
                   type="checkbox"
+                  aria-label={`Select story: ${s.headline}`}
                   checked={isSelected}
                   disabled={isLocked}
                   onChange={(e) => onToggleSelect(s.id, e.target.checked)}
                 />
               </label>
 
-              {!isLocked && (s.caps.length > 0 || s.has_video) && (
+              {!isLocked && (s.caps.length > 0 || s.has_video || (s.media && s.media.length > 0)) && (
                 <button
                   type="button"
                   className={`wg-thumb ${GRADS[(typeof s.id === "number" ? s.id : 1) % 8]}`}
-                  title={s.caps[0] || "Video clip"}
-                  onClick={() => onOpenLightbox(s, s.caps.length > 0 ? 0 : "video")}
+                  title={s.media?.[0]?.caption || s.caps[0] || "Video clip"}
+                  onClick={() => onOpenLightbox(s, s.caps.length > 0 || (s.media && s.media.length > 0) ? 0 : "video")}
                 >
-                  {s.has_video && !s.caps.length ? (
-                    <svg viewBox="0 0 24 24" fill="rgba(255,255,255,0.9)" stroke="none">
-                      <polygon points="7 4 20 12 7 20 7 4" />
-                    </svg>
-                  ) : (
-                    <svg
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      strokeWidth="1.8"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <rect x="3" y="3" width="18" height="18" rx="2" />
-                      <circle cx="8.5" cy="8.5" r="1.5" />
-                      <path d="m21 15-5-5L5 21" />
-                    </svg>
-                  )}
+                  <MediaThumb
+                    src={s.media?.[0]?.thumb_url || s.media?.[0]?.preview_url}
+                    alt={s.media?.[0]?.caption || s.caps[0] || s.headline}
+                    isVideo={s.media?.[0]?.kind === "video" || (s.has_video && !s.caps.length && !(s.media && s.media.length))}
+                    iconClassName="w-6 h-6"
+                  />
                   <span className="wg-count">
-                    {s.caps.length > 0
+                    {s.media && s.media.length > 0
+                      ? `${s.media.length} ${s.media.length > 1 ? "items" : s.media[0].kind === "video" ? "video" : "photo"}`
+                      : s.caps.length > 0
                       ? `${s.caps.length} photo${s.caps.length > 1 ? "s" : ""}`
                       : "video"}
                   </span>
@@ -94,16 +94,20 @@ export default function WireGridView({
               )}
 
               <div className="wg-meta">
+                {s.is_breaking && <span className="st-badge breaking">Breaking</span>}
+                {s.is_corrected && <span className="st-badge corrected">Corrected</span>}
                 <span className={`st-cat${catClass}`}>{s.category}</span>
-                <span className="st-time">
+                <span className="st-time" title={formatDualTime(s.published_at)}>
                   {typeof s.mins === "number" ? timeAgo(s.mins) : timeAgo(s.published_at)}
                 </span>
                 {s.ex === "you" && <span className="st-badge you">★ Exclusive</span>}
                 {s.has_video && !isLocked && <span className="st-badge vid">▶ Video</span>}
               </div>
 
-              <a
+              <button
+                type="button"
                 className="wg-head"
+                disabled={isLocked}
                 onClick={() => {
                   if (!isLocked) onToggleExpand(s);
                 }}
@@ -114,7 +118,7 @@ export default function WireGridView({
                     Archive
                   </span>
                 ) : null}
-              </a>
+              </button>
               <div className="wg-brief">{s.brief}</div>
 
               {isLocked ? (
@@ -122,25 +126,29 @@ export default function WireGridView({
                   <b>Exclusive to another subscriber.</b> Full text, photos and video of this story
                   are not in your package.
                   <br />
-                  <button
+                  <a
                     className="st-btn"
-                    type="button"
                     style={{ marginTop: "7px" }}
-                    onClick={(e) => {
-                      (e.target as HTMLButtonElement).textContent = "✓ Request sent";
-                    }}
+                    href={`mailto:subscription@unbnews.org?subject=${encodeURIComponent(
+                      `Access request: ${s.headline}`
+                    )}`}
                   >
-                    Add to package
-                  </button>
+                    Request access
+                  </a>
                 </div>
               ) : (
                 <>
                   <div className="wg-foot">
                     <div className="st-tags">
                       {tags.map((tag) => (
-                        <span key={tag} className="st-tag" onClick={() => onSelectTag(tag)}>
+                        <button
+                          key={tag}
+                          type="button"
+                          className="st-tag"
+                          onClick={() => onSelectTag(tag)}
+                        >
                           #{tag}
-                        </span>
+                        </button>
                       ))}
                       {s.tags.length > 2 && <span className="st-tag">+{s.tags.length - 2}</span>}
                     </div>
@@ -189,9 +197,10 @@ export default function WireGridView({
                     </button>
                     <span className="wg-grow" />
                     <button
-                      className="tw-act"
+                      className={`tw-act${copyDone ? " done" : ""}`}
                       type="button"
-                      title="Copy text"
+                      aria-label={flashStates[`copy_${s.id}`] || "Copy text"}
+                      title={flashStates[`copy_${s.id}`] || "Copy text"}
                       onClick={() => onCopyStory(s, `copy_${s.id}`)}
                     >
                       <svg
@@ -206,9 +215,10 @@ export default function WireGridView({
                       </svg>
                     </button>
                     <button
-                      className="tw-act"
+                      className={`tw-act${wordDone ? " done" : ""}`}
                       type="button"
-                      title="Download Word"
+                      aria-label={flashStates[`word_${s.id}`] || "Download Word"}
+                      title={flashStates[`word_${s.id}`] || "Download Word"}
                       onClick={() => onDownloadWord(s, `word_${s.id}`)}
                     >
                       <svg
@@ -224,9 +234,10 @@ export default function WireGridView({
                       </svg>
                     </button>
                     <button
-                      className="tw-act"
+                      className={`tw-act${xmlDone ? " done" : ""}`}
                       type="button"
-                      title="Download XML"
+                      aria-label={flashStates[`xml_${s.id}`] || "Download XML"}
+                      title={flashStates[`xml_${s.id}`] || "Download XML"}
                       onClick={() => onDownloadXml(s, `xml_${s.id}`)}
                     >
                       <svg
@@ -242,9 +253,10 @@ export default function WireGridView({
                     </button>
                     {s.caps.length > 0 && (
                       <button
-                        className="tw-act"
+                        className={`tw-act${zipDone ? " done" : ""}`}
                         type="button"
-                        title={`Photos (${s.caps.length}) ZIP`}
+                        aria-label={flashStates[`zip_${s.id}`] || `Download photos (${s.caps.length})`}
+                        title={flashStates[`zip_${s.id}`] || `Photos (${s.caps.length}) ZIP`}
                         onClick={() => onDownloadPhotoZip(s, `zip_${s.id}`)}
                       >
                         <svg
@@ -263,14 +275,20 @@ export default function WireGridView({
                   </div>
 
                   <div className="wg-body">
-                    {(s.body_html || s.brief)
-                      .replace(/<[^>]+>/g, "\n\n")
-                      .split("\n\n")
-                      .filter(Boolean)
-                      .map((p, pIdx) => (
-                        <p key={pIdx}>{p}</p>
-                      ))}
-                    <p className="st-signoff">END/UNB/{s.id}</p>
+                    {htmlToParagraphs(s.body_html || s.brief).map((p, pIdx) => (
+                      <p key={pIdx}>{p}</p>
+                    ))}
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", marginTop: "8px" }}>
+                      <p className="st-signoff" style={{ marginBottom: 0 }}>END/UNB/{s.id}</p>
+                      {s.public_id && (
+                        <Link
+                          className="st-btn"
+                          href={`/story/${encodeURIComponent(s.public_id)}`}
+                        >
+                          Open full story →
+                        </Link>
+                      )}
+                    </div>
                   </div>
                 </>
               )}

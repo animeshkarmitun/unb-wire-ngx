@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { LARAVEL_API_BASE } from '../lib/config';
 
 export default function ForgotPasswordModal({
@@ -15,11 +15,23 @@ export default function ForgotPasswordModal({
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim()) return;
+    if (!email.trim()) {
+      setError('Please enter your email address.');
+      return;
+    }
 
     setLoading(true);
     setError('');
@@ -48,7 +60,15 @@ export default function ForgotPasswordModal({
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="forgotModalTitle"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div className="relative w-full max-w-md bg-white rounded-2xl shadow-2xl border border-gray-100 p-6 md:p-8 text-[#16204a] animate-in fade-in zoom-in-95 duration-150">
         <button
           type="button"
@@ -66,7 +86,7 @@ export default function ForgotPasswordModal({
             U
           </div>
           <div>
-            <h2 className="text-lg font-bold text-[#16204a]">Reset Password</h2>
+            <h2 id="forgotModalTitle" className="text-lg font-bold text-[#16204a]">Reset Password</h2>
             <p className="text-xs text-[#7c7f8c]">UNB Wire Media Partner Portal</p>
           </div>
         </div>

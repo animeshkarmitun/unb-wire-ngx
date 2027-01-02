@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { csvHeadlines, esc, saveBlob, wordDoc, xmlBundle } from "../../lib/format";
+import { csvHeadlines, saveBlob, wordDoc, xmlBundle } from "../../lib/format";
 import type { ClientContext, OmniScope, WireStory, WireViewMode } from "../../app/types";
 import WireCardsView from "./WireCardsView";
 import WireGridView from "./WireGridView";
@@ -22,6 +22,10 @@ interface WireFeedTabProps {
   filterDate: string;
   filterMedia: string;
   filterExclusive: boolean;
+  filterLang: "all" | "en" | "bn";
+  onFilterLangChange: (lang: "all" | "en" | "bn") => void;
+  filterBreaking: boolean;
+  onFilterBreakingChange: (val: boolean) => void;
   sortOrder: "new" | "old";
   onSortOrderChange: (order: "new" | "old") => void;
   currentPage: number;
@@ -31,8 +35,11 @@ interface WireFeedTabProps {
   onPageChange: (page: number) => void;
   onPerPageChange: (perPage: number) => void;
   loadingFeed: boolean;
+  feedError: string | null;
+  onRetryFeed: () => void;
   flashStates: Record<string, string>;
   onFlash: (btnKey: string, text: string) => void;
+  onTrackDownload: (label: string) => void;
   onLoadNewStories: () => void;
   onResetFilters: () => void;
   ensureStoryBody: (s: WireStory) => Promise<void>;
@@ -51,6 +58,7 @@ const CATEGORIES = [
   "Sports",
   "Business",
   "Environment",
+  "Weather",
 ];
 
 export default function WireFeedTab({
@@ -68,6 +76,10 @@ export default function WireFeedTab({
   filterDate,
   filterMedia,
   filterExclusive,
+  filterLang,
+  onFilterLangChange,
+  filterBreaking,
+  onFilterBreakingChange,
   sortOrder,
   onSortOrderChange,
   currentPage,
@@ -77,8 +89,11 @@ export default function WireFeedTab({
   onPageChange,
   onPerPageChange,
   loadingFeed,
+  feedError,
+  onRetryFeed,
   flashStates,
   onFlash,
+  onTrackDownload,
   onLoadNewStories,
   onResetFilters,
   ensureStoryBody,
@@ -89,7 +104,15 @@ export default function WireFeedTab({
   onOpenLightbox,
 }: WireFeedTabProps) {
   const [omniScope, setOmniScope] = useState<OmniScope>("all");
+  const selectionKey = `${currentPage}|${selectedCat}|${searchQuery}|${filterDate}|${filterMedia}|${filterExclusive}|${filterLang}|${filterBreaking}`;
   const [selectedStories, setSelectedStories] = useState<Set<number | string>>(new Set());
+  const [prevSelectionKey, setPrevSelectionKey] = useState<string>(selectionKey);
+  if (selectionKey !== prevSelectionKey) {
+    setPrevSelectionKey(selectionKey);
+    if (selectedStories.size > 0) {
+      setSelectedStories(new Set());
+    }
+  }
   const [expandedCards, setExpandedCards] = useState<Set<number | string>>(new Set());
   const [expandedGrid, setExpandedGrid] = useState<Set<number | string>>(new Set());
   const [expandedTable, setExpandedTable] = useState<Set<number | string>>(new Set());
@@ -121,11 +144,17 @@ export default function WireFeedTab({
   );
 
   const filteredStories = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     const list = stories.filter((s) => {
       if (filterMedia === "photo" && !s.caps.length) return false;
       if (filterMedia === "video" && !s.has_video) return false;
       if (filterMedia === "text" && (s.caps.length > 0 || s.has_video)) return false;
       if (filterExclusive && s.ex !== "you") return false;
+      if (q && omniScope !== "all") {
+        if (omniScope === "headline" && !s.headline.toLowerCase().includes(q)) return false;
+        if (omniScope === "tags" && !s.tags.some((t) => t.toLowerCase().includes(q))) return false;
+        if (omniScope === "captions" && !s.caps.some((c) => c.toLowerCase().includes(q))) return false;
+      }
       return true;
     });
 
@@ -136,7 +165,7 @@ export default function WireFeedTab({
     }
 
     return list;
-  }, [stories, filterMedia, filterExclusive, sortOrder, twSort]);
+  }, [stories, filterMedia, filterExclusive, searchQuery, omniScope, sortOrder, twSort]);
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -268,6 +297,7 @@ export default function WireFeedTab({
     const list = getSelectedStoryObjects();
     if (list.length > 0) {
       saveBlob(wordDoc(list), `unb-wire-bundle-${list.length}.doc`, "application/msword");
+      onTrackDownload(`${list.length} stories (Word bundle)`);
       onFlash("bulkWord", "Saved");
     }
   };
@@ -275,7 +305,8 @@ export default function WireFeedTab({
   const handleBulkXml = () => {
     const list = getSelectedStoryObjects();
     if (list.length > 0) {
-      saveBlob(xmlBundle(list), `unb-wire-bundle-${list.length}.xml`, "application/xml");
+      saveBlob(xmlBundle(list, clientInfo.name), `unb-wire-bundle-${list.length}.xml`, "application/xml");
+      onTrackDownload(`${list.length} stories (XML bundle)`);
       onFlash("bulkXml", "Saved");
     }
   };
@@ -284,6 +315,7 @@ export default function WireFeedTab({
     const list = getSelectedStoryObjects();
     if (list.length > 0) {
       saveBlob(csvHeadlines(list), `unb-wire-headlines-${list.length}.csv`, "text/csv");
+      onTrackDownload(`${list.length} stories (CSV headlines)`);
       onFlash("bulkCsv", "Saved");
     }
   };
@@ -294,6 +326,8 @@ export default function WireFeedTab({
       filterDate !== "all" ||
       filterMedia !== "all" ||
       filterExclusive ||
+      filterLang !== "all" ||
+      filterBreaking ||
       sortOrder !== "new"
   );
 
@@ -315,6 +349,7 @@ export default function WireFeedTab({
         <input
           type="text"
           id="omniInput"
+          aria-label="Search the wire"
           ref={omniInputRef}
           value={searchQuery}
           placeholder="Search the wire — headline, keywords, tags, even image captions…"
@@ -326,6 +361,7 @@ export default function WireFeedTab({
         <select
           className="omni-scope"
           id="omniScope"
+          aria-label="Search scope"
           value={omniScope}
           onChange={(e) => setOmniScope(e.target.value as OmniScope)}
         >
@@ -340,8 +376,10 @@ export default function WireFeedTab({
       {searchQuery ? (
         <div className="search-meta show flex items-center justify-between" id="searchMeta">
           <div>
-            <b>{totalStories}</b> result{totalStories === 1 ? "" : "s"} for “<b>{esc(searchQuery)}</b>
-            ” in <b>{selectedCat === "All" ? "All Categories" : selectedCat}</b>
+            <b>{omniScope === "all" ? totalStories : filteredStories.length}</b> result
+            {(omniScope === "all" ? totalStories : filteredStories.length) === 1 ? "" : "s"} for “
+            <b>{searchQuery}</b>” in <b>{selectedCat === "All" ? "All Categories" : selectedCat}</b>
+            {omniScope !== "all" ? ` (${omniScope} on this page)` : ""}
           </div>
           <button
             type="button"
@@ -356,21 +394,53 @@ export default function WireFeedTab({
         </div>
       ) : null}
 
-      <div className="cat-chips" id="catChips">
-        {CATEGORIES.map((cat) => (
+      <div className="cat-chips-row">
+        <div className="cat-chips" id="catChips">
+          {CATEGORIES.map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              className={`cat-chip ${selectedCat === cat ? "active" : ""}`}
+              data-cat={cat}
+              onClick={() => {
+                onSelectCat(cat);
+                onPageChange(1);
+              }}
+            >
+              {cat}
+            </button>
+          ))}
+        </div>
+
+        <div className="quick-pills">
           <button
-            key={cat}
             type="button"
-            className={`cat-chip ${selectedCat === cat ? "active" : ""}`}
-            data-cat={cat}
-            onClick={() => {
-              onSelectCat(cat);
-              onPageChange(1);
-            }}
+            className={`quick-pill breaking-pill ${filterBreaking ? "active" : ""}`}
+            aria-pressed={filterBreaking}
+            onClick={() => onFilterBreakingChange(!filterBreaking)}
           >
-            {cat}
+            Breaking
           </button>
-        ))}
+          <div className="lang-seg" role="group" aria-label="Filter by language">
+            {(
+              [
+                { value: "all", label: "All" },
+                { value: "en", label: "EN" },
+                { value: "bn", label: "বাংলা" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                className={`lang-btn ${filterLang === opt.value ? "active" : ""}`}
+                aria-pressed={filterLang === opt.value}
+                onClick={() => onFilterLangChange(opt.value)}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
 
       {!clientInfo.tier && (
@@ -393,6 +463,22 @@ export default function WireFeedTab({
         <div className="py-2.5 px-4 mb-3 rounded-xl bg-blue-50/70 border border-blue-100 flex items-center gap-2 text-xs text-[#16204a]">
           <div className="w-3.5 h-3.5 border-2 border-[#16204a] border-t-transparent rounded-full animate-spin shrink-0" />
           <span>Loading from full UNB Wire database…</span>
+        </div>
+      )}
+
+      {feedError && !loadingFeed && (
+        <div
+          role="alert"
+          className="mb-3 p-4 rounded-xl border border-red-200 bg-red-50 text-red-700 flex flex-wrap items-center justify-between gap-3 text-sm"
+        >
+          <span>{feedError}</span>
+          <button
+            type="button"
+            onClick={onRetryFeed}
+            className="px-3 py-1.5 rounded-lg bg-[#e5484d] text-white text-xs font-semibold hover:bg-[#d13438] transition-colors cursor-pointer"
+          >
+            Retry
+          </button>
         </div>
       )}
 
@@ -467,6 +553,7 @@ export default function WireFeedTab({
           selectedStories={selectedStories}
           expandedGrid={expandedGrid}
           freshIds={freshIds}
+          flashStates={flashStates}
           onToggleSelect={toggleSelect}
           onToggleExpand={toggleExpandGrid}
           onSelectTag={onSearchQueryChange}
@@ -508,7 +595,7 @@ export default function WireFeedTab({
         />
       ) : null}
 
-      {filteredStories.length === 0 && !loadingFeed && (
+      {filteredStories.length === 0 && !loadingFeed && !feedError && (
         <div className="py-16 text-center text-[#7c7f8c] border border-dashed border-[#eceae5] rounded-2xl bg-white mt-6">
           <svg
             className="w-10 h-10 mx-auto mb-3 text-gray-300"
@@ -551,6 +638,7 @@ export default function WireFeedTab({
             <div className="flex items-center gap-1.5 ml-4">
               <span className="text-[11px] text-[#7c7f8c]">Per page:</span>
               <select
+                aria-label="Stories per page"
                 value={perPage}
                 onChange={(e) => {
                   onPerPageChange(Number(e.target.value));

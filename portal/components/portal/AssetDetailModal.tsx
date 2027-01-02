@@ -3,9 +3,11 @@
 import React, { useEffect, useState } from "react";
 import { downloadMedia } from "../../lib/download";
 import type { MediaLibraryItem } from "../../app/types";
+import MediaThumb from "./MediaThumb";
 
 interface AssetDetailModalProps {
   asset: MediaLibraryItem | null;
+  clientName?: string;
   suppressEscape: boolean;
   mediaQuota: number;
   apCredits: number;
@@ -18,6 +20,7 @@ interface AssetDetailModalProps {
 
 export default function AssetDetailModal({
   asset,
+  clientName,
   suppressEscape,
   mediaQuota,
   apCredits,
@@ -46,6 +49,9 @@ export default function AssetDetailModal({
     <div
       className="am-overlay open"
       id="amOverlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="amCap"
       onClick={(e) => {
         if ((e.target as HTMLElement).id === "amOverlay") {
           onClose();
@@ -55,29 +61,13 @@ export default function AssetDetailModal({
       <div className="am-modal">
         <div className="am-grid">
           <div className={`am-img ${asset.grad}`} id="amImg">
-            {asset.type === "video" ? (
-              <svg
-                className="big"
-                viewBox="0 0 24 24"
-                fill="rgba(255,255,255,0.9)"
-                stroke="none"
-              >
-                <polygon points="7 4 20 12 7 20 7 4" />
-              </svg>
-            ) : (
-              <svg
-                className="big"
-                viewBox="0 0 24 24"
-                fill="none"
-                strokeWidth="1.4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <rect x="3" y="3" width="18" height="18" rx="2" />
-                <circle cx="8.5" cy="8.5" r="1.5" />
-                <polyline points="21 15 16 10 5 21" />
-              </svg>
-            )}
+            <MediaThumb
+              src={asset.preview_url || asset.thumb_url}
+              alt={asset.cap}
+              isVideo={asset.type === "video"}
+              className="w-full h-full object-cover"
+              iconClassName="big"
+            />
           </div>
 
           <div className="am-info">
@@ -96,6 +86,7 @@ export default function AssetDetailModal({
                 className="am-close"
                 id="amClose"
                 type="button"
+                aria-label="Close"
                 title="Close (Esc)"
                 onClick={onClose}
               >
@@ -131,8 +122,12 @@ export default function AssetDetailModal({
               </span>
               <span className="k">Date</span>
               <span className="v">{asset.date}</span>
-              <span className="k">Location</span>
-              <span className="v">{asset.loc}</span>
+              {asset.loc ? (
+                <>
+                  <span className="k">Location</span>
+                  <span className="v">{asset.loc}</span>
+                </>
+              ) : null}
               <span className="k">Size</span>
               <span className="v">{asset.dim}</span>
               <span className="k">Category</span>
@@ -158,38 +153,27 @@ export default function AssetDetailModal({
                 <div className="am-lockbox">
                   🔒 <b>Part of the AP World photo pack</b> — not in your current subscription. Ask
                   UNB to enable it, or buy it as an add-on.
-                  <button
+                  <a
                     className="mbtn amber"
                     id="amUpgrade"
-                    type="button"
-                    onClick={(e) => {
-                      (e.target as HTMLElement).textContent = "✓ Request sent to UNB sales";
-                    }}
+                    href={`mailto:subscription@unbnews.org?subject=${encodeURIComponent(
+                      `AP World pack request: ${asset.cap}`
+                    )}`}
                   >
-                    Request AP World pack
-                  </button>
+                    Contact UNB sales
+                  </a>
                 </div>
               ) : asset.ent === "emb" ? (
                 <div className="am-lockbox blue">
-                  ⏱ <b>Embargoed by AP</b> — available in <b>2h 14m</b> (today 6:00 PM Dhaka time).
-                  It will appear in your library automatically.
-                  <button
-                    className="mbtn navy"
-                    id="amNotify"
-                    type="button"
-                    onClick={(e) => {
-                      (e.target as HTMLElement).textContent = "✓ You will be emailed";
-                    }}
-                  >
-                    Notify me when available
-                  </button>
+                  ⏱ <b>Embargoed</b> — this asset is not yet available for download. It will unlock
+                  in your library automatically once the embargo lifts.
                 </div>
               ) : (
                 <>
                   {asset.ent === "ex" && (
                     <div className="quota-note" style={{ color: "#b7791f" }}>
-                      <b>★ Exclusive to Daily Star</b> — exclusive window ends tomorrow 6:00 PM,
-                      then it opens to other clients.
+                      <b>★ Exclusive to {clientName || "your desk"}</b> — exclusive window applies
+                      before opening to other clients.
                     </div>
                   )}
                   <div className="res-seg">

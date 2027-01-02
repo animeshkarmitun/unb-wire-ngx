@@ -23,12 +23,17 @@ export default function PortalAuthGate({
   const [gateEmail, setGateEmail] = useState("");
   const [gatePassword, setGatePassword] = useState("");
   const [gateApiKey, setGateApiKey] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showApiKey, setShowApiKey] = useState(false);
   const [gateError, setGateError] = useState("");
   const [gateLoading, setGateLoading] = useState(false);
 
   const handleGateEmailLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!gateEmail.trim() || !gatePassword.trim()) return;
+    if (!gateEmail.trim() || !gatePassword.trim()) {
+      setGateError("Please enter both your email address and password.");
+      return;
+    }
 
     setGateLoading(true);
     setGateError("");
@@ -62,7 +67,10 @@ export default function PortalAuthGate({
 
   const handleGateApiKeyLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!gateApiKey.trim()) return;
+    if (!gateApiKey.trim()) {
+      setGateError("Please enter your client API key.");
+      return;
+    }
 
     setGateLoading(true);
     setGateError("");
@@ -193,14 +201,24 @@ export default function PortalAuthGate({
                   Forgot password?
                 </button>
               </div>
-              <input
-                type="password"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#16204a]/20 focus:border-[#16204a] transition-all bg-white text-gray-900 placeholder:text-gray-400"
-                value={gatePassword}
-                onChange={(e) => setGatePassword(e.target.value)}
-                placeholder="••••••••"
-                disabled={gateLoading}
-              />
+              <div className="relative">
+                <input
+                  type={showPassword ? "text" : "password"}
+                  className="w-full px-3.5 py-2.5 pr-14 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#16204a]/20 focus:border-[#16204a] transition-all bg-white text-gray-900 placeholder:text-gray-400"
+                  value={gatePassword}
+                  onChange={(e) => setGatePassword(e.target.value)}
+                  placeholder="••••••••"
+                  disabled={gateLoading}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#646878] hover:text-[#16204a] cursor-pointer"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                >
+                  {showPassword ? "Hide" : "Show"}
+                </button>
+              </div>
             </div>
 
             <button
@@ -224,15 +242,25 @@ export default function PortalAuthGate({
               <label className="block text-xs font-semibold uppercase tracking-wider text-[#7c7f8c] mb-1.5">
                 Client API Key
               </label>
-              <input
-                type="password"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#16204a]/20 focus:border-[#16204a] transition-all bg-white text-gray-900 placeholder:text-gray-400 font-mono"
-                value={gateApiKey}
-                onChange={(e) => setGateApiKey(e.target.value)}
-                placeholder="unb_live_..."
-                disabled={gateLoading}
-                autoFocus
-              />
+              <div className="relative">
+                <input
+                  type={showApiKey ? "text" : "password"}
+                  className="w-full px-3.5 py-2.5 pr-14 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#16204a]/20 focus:border-[#16204a] transition-all bg-white text-gray-900 placeholder:text-gray-400 font-mono"
+                  value={gateApiKey}
+                  onChange={(e) => setGateApiKey(e.target.value)}
+                  placeholder="unb_live_..."
+                  disabled={gateLoading}
+                  autoFocus
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowApiKey((v) => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#646878] hover:text-[#16204a] cursor-pointer"
+                  aria-label={showApiKey ? "Hide API key" : "Show API key"}
+                >
+                  {showApiKey ? "Hide" : "Show"}
+                </button>
+              </div>
               <p className="text-[11px] text-[#7c7f8c] mt-1.5">
                 Use your organization&apos;s secret API token issued by UNB Syndication.
               </p>

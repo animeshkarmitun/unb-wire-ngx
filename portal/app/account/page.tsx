@@ -29,6 +29,9 @@ export default function AccountPage() {
   const [currentPw, setCurrentPw] = useState("");
   const [newPw, setNewPw] = useState("");
   const [confirmPw, setConfirmPw] = useState("");
+  const [showCurrentPw, setShowCurrentPw] = useState(false);
+  const [showNewPw, setShowNewPw] = useState(false);
+  const [showConfirmPw, setShowConfirmPw] = useState(false);
   const [pwSaving, setPwSaving] = useState(false);
   const [pwMsg, setPwMsg] = useState<string | null>(null);
   const [pwError, setPwError] = useState<string | null>(null);
@@ -103,8 +106,9 @@ export default function AccountPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#faf9f6] flex items-center justify-center">
-        <p className="text-sm text-[#7c7f8c]">Loading profile…</p>
+      <div className="min-h-screen bg-[#faf9f6] flex flex-col items-center justify-center gap-3">
+        <div className="w-7 h-7 border-2 border-[#16204a] border-t-transparent rounded-full animate-spin" />
+        <p className="text-xs text-[#646878] font-medium">Loading profile…</p>
       </div>
     );
   }
@@ -129,7 +133,7 @@ export default function AccountPage() {
           </div>
           <div>
             <div className="font-serif font-bold text-base leading-none">UNB Wire</div>
-            <div className="text-[10px] text-[#b0b2bc] uppercase tracking-wider font-semibold">
+            <div className="text-[10px] text-[#646878] uppercase tracking-wider font-semibold">
               Client Portal
             </div>
           </div>
@@ -137,6 +141,9 @@ export default function AccountPage() {
         <div className="ml-auto flex items-center gap-4 text-xs font-semibold">
           <Link href="/notifications" className="text-[#4b4e5c] hover:text-[#16204a]">
             Notifications
+          </Link>
+          <Link href="/ftp" className="text-[#4b4e5c] hover:text-[#16204a]">
+            FTP delivery
           </Link>
           <Link href="/" className="text-[#4b4e5c] hover:text-[#16204a]">
             ← Back to wire feed
@@ -257,34 +264,64 @@ export default function AccountPage() {
           <h2 className="text-sm font-semibold text-[#16204a] mb-4">Change password</h2>
           <div className="space-y-3">
             <div>
-              <label className="block text-xs text-[#7c7f8c] mb-1">Current password</label>
-              <input
-                type="password"
-                value={currentPw}
-                onChange={(e) => setCurrentPw(e.target.value)}
-                autoComplete="current-password"
-                className="w-full border border-[#d9d7cf] rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#16204a]"
-              />
+              <label className="block text-xs text-[#646878] mb-1">Current password</label>
+              <div className="relative">
+                <input
+                  type={showCurrentPw ? "text" : "password"}
+                  value={currentPw}
+                  onChange={(e) => setCurrentPw(e.target.value)}
+                  autoComplete="current-password"
+                  className="w-full border border-[#d9d7cf] rounded-lg px-3 py-2 pr-14 text-sm focus:outline-none focus:border-[#16204a]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowCurrentPw((v) => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#646878] hover:text-[#16204a] cursor-pointer"
+                  aria-label={showCurrentPw ? "Hide current password" : "Show current password"}
+                >
+                  {showCurrentPw ? "Hide" : "Show"}
+                </button>
+              </div>
             </div>
             <div>
-              <label className="block text-xs text-[#7c7f8c] mb-1">New password</label>
-              <input
-                type="password"
-                value={newPw}
-                onChange={(e) => setNewPw(e.target.value)}
-                autoComplete="new-password"
-                className="w-full border border-[#d9d7cf] rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#16204a]"
-              />
+              <label className="block text-xs text-[#646878] mb-1">New password</label>
+              <div className="relative">
+                <input
+                  type={showNewPw ? "text" : "password"}
+                  value={newPw}
+                  onChange={(e) => setNewPw(e.target.value)}
+                  autoComplete="new-password"
+                  className="w-full border border-[#d9d7cf] rounded-lg px-3 py-2 pr-14 text-sm focus:outline-none focus:border-[#16204a]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowNewPw((v) => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#646878] hover:text-[#16204a] cursor-pointer"
+                  aria-label={showNewPw ? "Hide new password" : "Show new password"}
+                >
+                  {showNewPw ? "Hide" : "Show"}
+                </button>
+              </div>
             </div>
             <div>
-              <label className="block text-xs text-[#7c7f8c] mb-1">Confirm new password</label>
-              <input
-                type="password"
-                value={confirmPw}
-                onChange={(e) => setConfirmPw(e.target.value)}
-                autoComplete="new-password"
-                className="w-full border border-[#d9d7cf] rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#16204a]"
-              />
+              <label className="block text-xs text-[#646878] mb-1">Confirm new password</label>
+              <div className="relative">
+                <input
+                  type={showConfirmPw ? "text" : "password"}
+                  value={confirmPw}
+                  onChange={(e) => setConfirmPw(e.target.value)}
+                  autoComplete="new-password"
+                  className="w-full border border-[#d9d7cf] rounded-lg px-3 py-2 pr-14 text-sm focus:outline-none focus:border-[#16204a]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPw((v) => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#646878] hover:text-[#16204a] cursor-pointer"
+                  aria-label={showConfirmPw ? "Hide password confirmation" : "Show password confirmation"}
+                >
+                  {showConfirmPw ? "Hide" : "Show"}
+                </button>
+              </div>
             </div>
             <button
               type="button"

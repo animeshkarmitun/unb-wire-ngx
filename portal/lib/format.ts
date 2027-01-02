@@ -79,10 +79,56 @@ export function gradientPng(i: number): Promise<Blob> {
 export function storyPlain(s: WireStory): string {
   const timeStr = typeof s.mins === "number" ? timeAgo(s.mins) : timeAgo(s.published_at);
   const capsText = s.caps && s.caps.length > 0 ? `\n\nPhotos:\n${s.caps.map((c) => `- ${c}`).join("\n")}` : "";
-  const signoff = `\n\nEND/UNB/${String(s.id).toUpperCase()}/2026`;
-  const body = s.body_html ? s.body_html.replace(/<[^>]+>/g, "\n\n").replace(/\n{3,}/g, "\n\n").trim() : (s.brief || "");
+  const year = new Date().getFullYear();
+  const signoff = `\n\nEND/UNB/${String(s.id).toUpperCase()}/${year}`;
+  const body = s.body_html ? htmlToParagraphs(s.body_html).join("\n\n").trim() : (s.brief || "");
 
   return `${s.headline}\n\n${s.brief}\n\nUNB Wire · ${timeStr}\n\n${body}${capsText}${signoff}`;
+}
+
+export function formatDualTime(iso?: string | null): string {
+  if (!iso) return "";
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    const local = d.toLocaleString("en-GB", {
+      timeZone: tz,
+      day: "numeric",
+      month: "short",
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+    });
+    const dhaka = d.toLocaleTimeString("en-US", {
+      timeZone: "Asia/Dhaka",
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+    });
+    return `${local} · Dhaka ${dhaka}`;
+  } catch {
+    return "";
+  }
+}
+
+export function htmlToParagraphs(html: string): string[] {
+  if (!html) return [];
+  const normalized = html
+    .replace(/\r\n/g, "\n")
+    .replace(/<\/(p|div|li|h[1-6]|blockquote|tr)>/gi, "\n\n")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#0?39;/gi, "'");
+  return normalized
+    .split(/\n{2,}/)
+    .map((p) => p.replace(/[ \t]+\n/g, "\n").trim())
+    .filter(Boolean);
 }
 
 export function wordDoc(list: WireStory[]): string {
@@ -90,9 +136,7 @@ export function wordDoc(list: WireStory[]): string {
     '<html xmlns:o="urn:schemas-microsoft-com:office:office"><head><meta charset="utf-8"></head><body>' +
     list
       .map((s) => {
-        const bodyParagraphs = (s.body_html ? s.body_html.replace(/<[^>]+>/g, "\n\n") : s.brief)
-          .split("\n\n")
-          .filter(Boolean)
+        const bodyParagraphs = (s.body_html ? htmlToParagraphs(s.body_html) : [s.brief].filter(Boolean))
           .map((p) => `<p>${esc(p)}</p>`)
           .join("");
         const capsList =
@@ -106,17 +150,18 @@ export function wordDoc(list: WireStory[]): string {
   );
 }
 
-export function xmlBundle(list: WireStory[]): string {
+export function xmlBundle(list: WireStory[], clientName?: string): string {
+  const safeClient = esc(clientName || "unb-client");
   return (
-    '<?xml version="1.0" encoding="UTF-8"?>\n<wire client="daily-star" count="' +
+    '<?xml version="1.0" encoding="UTF-8"?>\n<wire client="' +
+    safeClient +
+    '" count="' +
     list.length +
     '">' +
     list
       .map((s) => {
         const timeStr = typeof s.mins === "number" ? timeAgo(s.mins) : timeAgo(s.published_at);
-        const bodyParagraphs = (s.body_html ? s.body_html.replace(/<[^>]+>/g, "\n\n") : s.brief)
-          .split("\n\n")
-          .filter(Boolean)
+        const bodyParagraphs = (s.body_html ? htmlToParagraphs(s.body_html) : [s.brief].filter(Boolean))
           .map((p) => `\n      <p>${esc(p)}</p>`)
           .join("");
         const tagsXml = s.tags ? s.tags.map((t) => `<tag>${esc(t)}</tag>`).join("") : "";

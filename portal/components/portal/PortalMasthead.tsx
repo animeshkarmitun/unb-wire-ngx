@@ -9,7 +9,10 @@ interface PortalMastheadProps {
   mediaQuota: number;
   unreadNotifCount: number;
   ftpDeliveryEnabled: boolean;
+  isApiKeySession?: boolean;
+  wsStatus?: "connecting" | "connected" | "disconnected";
   adminUrl: string;
+  onOpenDownloads?: () => void;
   onLogout: () => Promise<void>;
 }
 
@@ -18,7 +21,10 @@ export default function PortalMasthead({
   mediaQuota,
   unreadNotifCount,
   ftpDeliveryEnabled,
+  isApiKeySession = false,
+  wsStatus,
   adminUrl,
+  onOpenDownloads,
   onLogout,
 }: PortalMastheadProps) {
   const [clockText, setClockText] = useState<string>("Dhaka");
@@ -63,9 +69,27 @@ export default function PortalMasthead({
         setUserDropOpen(false);
       }
     }
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setUserDropOpen(false);
+      }
+    }
     document.addEventListener("click", handleDocClick);
-    return () => document.removeEventListener("click", handleDocClick);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("click", handleDocClick);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
   }, []);
+
+  const dotColor =
+    wsStatus === "connected"
+      ? "#10b981"
+      : wsStatus === "connecting"
+      ? "#f59e0b"
+      : wsStatus === "disconnected"
+      ? "#ef4444"
+      : undefined;
 
   return (
     <header className="masthead">
@@ -79,15 +103,23 @@ export default function PortalMasthead({
 
         <div className="mast-right">
           <div className="mast-clock">
-            <span className="live-dot" />
+            <span
+              className="live-dot"
+              style={dotColor ? { backgroundColor: dotColor } : undefined}
+            />
             <span id="clockTime">{clockText}</span>
           </div>
 
-          {clientInfo && (
-            <a
+          {clientInfo && !isApiKeySession && (
+            <Link
               href="/notifications"
               className="notif-chip"
               id="portalNotifBtn"
+              aria-label={
+                unreadNotifCount > 0
+                  ? `Notifications (${unreadNotifCount} unread)`
+                  : "Notifications"
+              }
               title="Notifications"
               style={{
                 display: "inline-flex",
@@ -139,7 +171,7 @@ export default function PortalMasthead({
                   {unreadNotifCount > 99 ? "99+" : unreadNotifCount}
                 </span>
               )}
-            </a>
+            </Link>
           )}
 
           <div className="user-wrap" ref={userWrapRef}>
@@ -149,6 +181,8 @@ export default function PortalMasthead({
                   className="user-chip"
                   id="userBtn"
                   type="button"
+                  aria-expanded={userDropOpen}
+                  aria-haspopup="menu"
                   onClick={() => setUserDropOpen((o) => !o)}
                 >
                   <span className="user-avatar">{clientInfo.initials}</span>
@@ -221,64 +255,95 @@ export default function PortalMasthead({
                     </div>
                   </div>
                   <div className="drop-sep" />
-                  <a className="drop-item" href="/notifications">
-                    <svg
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      strokeWidth="1.8"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-                      <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-                    </svg>
-                    <span>Notifications</span>
-                    {unreadNotifCount > 0 && (
-                      <span
-                        style={{
-                          marginLeft: "auto",
-                          backgroundColor: "#e5484d",
-                          color: "#fff",
-                          fontSize: "10px",
-                          fontWeight: "bold",
-                          borderRadius: "9999px",
-                          padding: "1px 6px",
-                        }}
+                  {!isApiKeySession && (
+                    <>
+                      <Link
+                        className="drop-item"
+                        href="/notifications"
+                        onClick={() => setUserDropOpen(false)}
                       >
-                        {unreadNotifCount}
-                      </span>
-                    )}
-                  </a>
-                  <a className="drop-item" href="/account">
-                    <svg
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      strokeWidth="1.8"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                      <circle cx="12" cy="7" r="4" />
-                    </svg>
-                    My Account
-                  </a>
-                  {ftpDeliveryEnabled && (
-                    <a className="drop-item" href="/ftp">
-                      <svg
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        strokeWidth="1.8"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
+                        <svg
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          strokeWidth="1.8"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                          <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+                        </svg>
+                        <span>Notifications</span>
+                        {unreadNotifCount > 0 && (
+                          <span
+                            style={{
+                              marginLeft: "auto",
+                              backgroundColor: "#e5484d",
+                              color: "#fff",
+                              fontSize: "10px",
+                              fontWeight: "bold",
+                              borderRadius: "9999px",
+                              padding: "1px 6px",
+                            }}
+                          >
+                            {unreadNotifCount}
+                          </span>
+                        )}
+                      </Link>
+                      <Link
+                        className="drop-item"
+                        href="/account"
+                        onClick={() => setUserDropOpen(false)}
                       >
-                        <rect x="2" y="4" width="20" height="16" rx="2" />
-                        <path d="M2 9h20" />
-                        <circle cx="6" cy="6.5" r=".5" fill="currentColor" />
-                      </svg>
-                      FTP delivery
-                    </a>
+                        <svg
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          strokeWidth="1.8"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                          <circle cx="12" cy="7" r="4" />
+                        </svg>
+                        My Account
+                      </Link>
+                      {ftpDeliveryEnabled && (
+                        <Link
+                          className="drop-item"
+                          href="/ftp"
+                          onClick={() => setUserDropOpen(false)}
+                        >
+                          <svg
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            strokeWidth="1.8"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          >
+                            <rect x="2" y="4" width="20" height="16" rx="2" />
+                            <path d="M2 9h20" />
+                            <circle cx="6" cy="6.5" r=".5" fill="currentColor" />
+                          </svg>
+                          FTP delivery
+                        </Link>
+                      )}
+                    </>
                   )}
-                  <a className="drop-item" href="#downloads">
+                  <button
+                    type="button"
+                    className="drop-item"
+                    style={{
+                      width: "100%",
+                      textAlign: "left",
+                      background: "none",
+                      border: "none",
+                      color: "inherit",
+                      fontFamily: "inherit",
+                    }}
+                    onClick={() => {
+                      setUserDropOpen(false);
+                      onOpenDownloads?.();
+                    }}
+                  >
                     <svg
                       viewBox="0 0 24 24"
                       fill="none"
@@ -291,7 +356,7 @@ export default function PortalMasthead({
                       <line x1="12" y1="15" x2="12" y2="3" />
                     </svg>
                     My downloads
-                  </a>
+                  </button>
                   <a className="drop-item" href={adminUrl}>
                     <svg
                       viewBox="0 0 24 24"
@@ -302,7 +367,7 @@ export default function PortalMasthead({
                     >
                       <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" />
                     </svg>
-                    Subscription &amp; API keys
+                    Staff admin console
                   </a>
                   <div className="drop-sep" />
                   <button
