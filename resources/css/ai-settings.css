@@ -379,18 +379,22 @@
   background: #128a3e;
 }
 
-/* Sticky save bar */
+/* Docked save bar */
 .ai-settings-scope .save-bar {
-  position: sticky;
-  bottom: 18px;
+  position: relative;
+  margin-top: 20px;
+  padding: 14px 20px;
+  background: #fff;
+  border: 1px solid var(--border, #eceae5);
+  border-radius: 14px;
+  box-shadow: 0 1px 3px rgba(28, 31, 46, 0.04);
   display: flex;
   gap: 10px;
   justify-content: flex-end;
-  z-index: 30;
 }
 
 .ai-settings-scope .save-bar .btn {
-  box-shadow: 0 10px 26px rgba(15, 23, 48, 0.18);
+  box-shadow: none;
 }
 
 /* Buttons */

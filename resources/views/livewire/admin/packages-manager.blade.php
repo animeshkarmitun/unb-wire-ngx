@@ -1,4 +1,4 @@
-<div>
+<div x-data @keydown.escape.window="if ($wire.showArchiveModal) { $wire.set('showArchiveModal', false); } else if ($wire.showAoModal) { $wire.set('showAoModal', false); } else if ($wire.showPkgModal) { $wire.set('showPkgModal', false); }">
     {{-- Breadcrumb & Page Topbar --}}
     <div class="breadcrumb">
         <a href="{{ route('dashboard') }}">Home</a> &nbsp;/&nbsp; Packages &amp; add-ons

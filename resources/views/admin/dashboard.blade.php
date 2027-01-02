@@ -7,7 +7,7 @@
         <h1 class="font-serif text-3xl font-semibold tracking-[-0.01em] text-ink">Dashboard</h1>
         <div class="flex gap-3">
             @if ($canViewClients)
-                <button type="button" @click="$dispatch('toast', { message: 'Export report initiated' })" class="text-sm font-medium px-5 py-[11px] rounded-[10px] bg-panel border border-[#e3e1da] text-ink shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-colors hover:border-navy-800 hover:text-navy-800">Export report</button>
+                <a href="{{ route('admin.export-report') }}" class="text-sm font-medium px-5 py-[11px] rounded-[10px] bg-panel border border-[#e3e1da] text-ink shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-colors hover:border-navy-800 hover:text-navy-800 inline-flex items-center">Export report</a>
             @endif
             <a href="{{ route('admin.add-news') }}" class="text-sm font-medium px-5 py-[11px] rounded-[10px] bg-crimson text-white shadow-[0_2px_8px_rgba(229,72,77,0.3)] transition-colors hover:bg-crimson-dark">+ New story</a>
         </div>

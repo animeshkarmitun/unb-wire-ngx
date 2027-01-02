@@ -1,4 +1,4 @@
-<div x-data="{
+<div @keydown.escape.window="if ($wire.selectedId) { $wire.set('selectedId', null); }" x-data="{
     dragDepth: 0,
     zipping: false,
     toastMsg: '',
@@ -519,7 +519,9 @@ class="relative">
                                     @endif
                                 @endforeach
                             @else
-                                <div style="font-size:12px;color:var(--muted-2)">No client downloads yet</div>
+                                <div style="font-size:12px;color:var(--muted-2)">
+                                    {{ $selected->download_count > 0 ? 'Historical downloads recorded — client breakdown unavailable.' : 'No client downloads yet' }}
+                                </div>
                             @endif
                         </div>
                     </div>

@@ -98,8 +98,8 @@
                             <span class="px-2 py-0.5 rounded-full text-[9px] font-bold {{ $actionColor }}">{{ $actionLabel }}</span>
                         </td>
                         <td class="px-4 py-2">
-                            @if($log->entity_type === 'Story' && $log->entity_id && ($storyPublicId = \App\Models\Story::find($log->entity_id)?->public_id))
-                                <a href="{{ route('admin.story', $storyPublicId) }}" class="text-navy-800 hover:underline">
+                            @if($log->entity_type === 'Story' && $log->entity_id && isset($storyPublicIds[$log->entity_id]))
+                                <a href="{{ route('admin.story', $storyPublicIds[$log->entity_id]) }}" class="text-navy-800 hover:underline">
                                     Story #{{ $log->entity_id }}
                                 </a>
                             @else
@@ -112,7 +112,7 @@
                                 // JSON or HTML/styling metadata.
                                 $diff = $log->diff ?? [];
                                 $diffText = match (true) {
-                                    isset($diff['message']) => \Illuminate\Support\Str::limit(strip_tags($diff['message']), 80),
+                                    isset($diff['message']) => \Illuminate\Support\Str::limit(html_entity_decode(strip_tags((string) $diff['message']), ENT_QUOTES | ENT_HTML5, 'UTF-8'), 80),
                                     isset($diff['from'], $diff['to']) => 'from '.$diff['from'].' to '.$diff['to'],
                                     isset($diff['old'], $diff['new']) => 'old '.(is_scalar($diff['old']) ? var_export($diff['old'], true) : '…').' → new '.(is_scalar($diff['new']) ? var_export($diff['new'], true) : '…'),
                                     ! empty($diff) => \Illuminate\Support\Str::limit(json_encode($diff), 80),

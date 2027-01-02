@@ -8,8 +8,10 @@ use App\Models\User;
 use App\Repositories\ClientRepository;
 use App\Repositories\DeliveryRepository;
 use App\Repositories\StoryRepository;
+use App\Support\CsvSanitizer;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class DashboardService
 {
@@ -164,5 +166,29 @@ class DashboardService
             'recentStories' => $decoratedStories,
             'topClients' => $decoratedClients,
         ]);
+    }
+
+    public function exportReportCsv(?User $user = null): StreamedResponse
+    {
+        $data = $this->getData($user);
+        $filename = 'unb-wire-dashboard-'.Carbon::now('Asia/Dhaka')->format('Y-m-d').'.csv';
+
+        return response()->streamDownload(function () use ($data) {
+            $out = fopen('php://output', 'w');
+            fputcsv($out, CsvSanitizer::sanitizeRow(['Section', 'Metric / Item', 'Value', 'Detail']));
+            fputcsv($out, CsvSanitizer::sanitizeRow(['KPI', 'Stories published today', $data['publishedToday'] ?? 0, $data['deltaPublishedText'] ?? '']));
+            fputcsv($out, CsvSanitizer::sanitizeRow(['KPI', 'Exclusive stories today', $data['exclusiveToday'] ?? 0, $data['deltaExclusiveText'] ?? '']));
+            if (array_key_exists('activeClients', $data)) {
+                fputcsv($out, CsvSanitizer::sanitizeRow(['KPI', 'Active clients', $data['activeClients'], $data['deltaClientsText'] ?? '']));
+                fputcsv($out, CsvSanitizer::sanitizeRow(['KPI', 'Distribution success rate', $data['successRate'] !== null ? $data['successRate'].'%' : 'no data', $data['deltaRateText'] ?? '']));
+            }
+            foreach ($data['recentStories'] ?? [] as $story) {
+                fputcsv($out, CsvSanitizer::sanitizeRow(['Recent Story', $story['headline'], $story['status'], $story['meta']]));
+            }
+            foreach ($data['topClients'] ?? [] as $client) {
+                fputcsv($out, CsvSanitizer::sanitizeRow(['Top Client', $client['name'], $client['downloads'].' downloads', $client['tier'].' · '.$client['scope']]));
+            }
+            fclose($out);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 }

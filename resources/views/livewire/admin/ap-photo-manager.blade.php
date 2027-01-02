@@ -238,7 +238,7 @@
                 </tr>
               </thead>
               <tbody class="divide-y divide-border">
-                @foreach($syncLogs as $log)
+                @forelse($syncLogs as $log)
                   <tr class="hover:bg-paper/50">
                     <td class="px-4 py-3 font-semibold text-ink">{{ $log['time'] }}</td>
                     <td class="px-4 py-3">
@@ -250,7 +250,13 @@
                     <td class="px-4 py-3 text-muted">{{ $log['channel'] }}</td>
                     <td class="px-4 py-3 text-muted font-mono">{{ $log['duration'] }}</td>
                   </tr>
-                @endforeach
+                @empty
+                  <tr>
+                    <td colspan="5" class="px-4 py-8 text-center text-muted italic">
+                      No wire sync events recorded yet. Configure the AP feed scheduler to populate this log.
+                    </td>
+                  </tr>
+                @endforelse
               </tbody>
             </table>
           </div>

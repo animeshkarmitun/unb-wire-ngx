@@ -317,7 +317,7 @@
                   <span wire:loading wire:target="saveApiSettings">Saving…</span>
                 </button>
                 <div class="note" style="margin-top:10px">
-                    Full API reference: <a href="{{ route('admin.distribution') }}" style="text-decoration:underline;color:var(--navy-800)">docs.unbnews.org/api</a> · CMS plugins available for WordPress, Ghost and Arc.
+                    Full API reference: <span class="mono" style="color:var(--navy-800)">/api/v1/feed</span> · CMS plugins available for WordPress, Ghost and Arc.
                 </div>
             </div>
         </section>

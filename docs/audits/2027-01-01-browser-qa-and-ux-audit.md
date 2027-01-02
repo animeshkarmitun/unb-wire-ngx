@@ -1,7 +1,7 @@
 # Comprehensive Browser QA & UI/UX Audit Report
 
 **Audit Date:** 2027-01-01  
-**Status:** Completed (Bugs fixed & re-verified on branch `qa/browser-audit-and-dormant-ftp`)  
+**Status:** Completed (Critical/high bugs fixed in PR #97; UI/UX backlog enhancements + site-wide review shipped in follow-up branch `feat/ui-ux-enhancements-and-site-audit` — see `docs/audits/2027-01-02-sitewide-code-architecture-review.md`)  
 **Environment:** Local Laravel (`http://127.0.0.1:8001`) + Local Next.js Portal (`http://localhost:3000` targeting `http://127.0.0.1:8001`)  
 **Safety Note:** Port `8000` belonged to a separate local project (`Unb-project/unb-backend`) and was left untouched. Staging/production (`147.93.171.193`) was never accessed.
 

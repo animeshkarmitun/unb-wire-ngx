@@ -6,33 +6,36 @@
 .stepper {
   display: flex;
   align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px;
   background: var(--panel, #ffffff);
   border: 1px solid var(--border, #eceae5);
   border-radius: 14px;
-  padding: 16px 22px;
+  padding: 14px 16px;
   margin-bottom: 18px;
   box-shadow: 0 1px 3px rgba(28, 31, 46, 0.04);
+  min-width: 0;
 }
 .stp {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   background: none;
   border: none;
   cursor: pointer;
   font-family: var(--sans, "Inter", sans-serif);
-  padding: 4px 6px;
+  padding: 4px;
   border-radius: 8px;
+  min-width: 0;
 }
 .stp-num {
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 700;
   background: #f0eeea;
   color: var(--muted, #7c7f8c);
@@ -40,7 +43,7 @@
   flex-shrink: 0;
 }
 .stp-label {
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--muted, #7c7f8c);
   white-space: nowrap;
