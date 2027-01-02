@@ -22,7 +22,7 @@
   - Move remaining direct queries in `ApPhotoManager`, `AiSettings`, `AuditLogBrowser`, `DistributionLog`, `StoryView`, and `StoryReaderController` to repositories/services.
   - Extract `PortalAuthService` and 6 API Form Requests (`PortalLoginRequest`, `PortalForgotPasswordRequest`, `PortalResetPasswordRequest`, `UpdatePortalProfileRequest`, `UpdatePortalPasswordRequest`, `ExportMediaRequest`).
   - Add static layering guard & unit/feature coverage in `BackendHygieneTest.php`.
-- [ ] **Phase 2 — Decompose `ClientService` (`1,149` lines → 3 cohesive services)**
+- [x] **Phase 2 — Decompose `ClientService` (`1,149` lines → 3 cohesive services)** *(completed)*
   - `ClientService` (listing, stats, metadata, notes, lifecycle, package assignment, CSV export).
   - `ClientChannelService` (email recipients/alerts, webhooks, API keys, push settings, delivery snapshots, dormant FTP/SFTP config).
   - `ClientLicenseService` (license/download history rows & CSV export).

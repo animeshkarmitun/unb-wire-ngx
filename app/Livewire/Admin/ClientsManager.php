@@ -6,6 +6,7 @@ use App\Models\Client;
 use App\Repositories\ClientRepository;
 use App\Repositories\PackageRepository;
 use App\Services\Billing\QuotaService;
+use App\Services\ClientChannelService;
 use App\Services\ClientService;
 use App\Services\PortalAccountService;
 use App\Services\RbacService;
@@ -368,7 +369,7 @@ class ClientsManager extends Component
             return;
         }
 
-        $service = app(ClientService::class);
+        $service = app(ClientChannelService::class);
         $service->toggleChannel($client, $type);
         $client = app(ClientRepository::class)->findWithRelations($client->id, ['clientChannels']);
 
@@ -400,7 +401,7 @@ class ClientsManager extends Component
             return;
         }
 
-        app(ClientService::class)->addEmailRecipient($client, $email);
+        app(ClientChannelService::class)->addEmailRecipient($client, $email);
 
         $this->newEmailRecipient = '';
         $this->dispatch('toast', message: 'Recipient added');
@@ -414,7 +415,7 @@ class ClientsManager extends Component
             return;
         }
 
-        app(ClientService::class)->removeEmailRecipient($client, $email);
+        app(ClientChannelService::class)->removeEmailRecipient($client, $email);
         $this->dispatch('toast', message: 'Recipient removed');
     }
 
@@ -431,7 +432,7 @@ class ClientsManager extends Component
             return;
         }
 
-        app(ClientService::class)->testFtpConnection($client);
+        app(ClientChannelService::class)->testFtpConnection($client);
         $this->dispatch('toast', message: "FTP connection to <b>{$client->name}</b> is healthy");
     }
 
@@ -449,7 +450,7 @@ class ClientsManager extends Component
         }
 
         try {
-            app(ClientService::class)->saveFtpCredentials(
+            app(ClientChannelService::class)->saveFtpCredentials(
                 $client, $this->ftpHost, $this->ftpUser, $this->ftpPort, $this->ftpPass
             );
             $this->dispatch('toast', message: 'FTP credentials saved');
@@ -481,7 +482,7 @@ class ClientsManager extends Component
             return;
         }
 
-        $this->apiKey = app(ClientService::class)->regenerateApiKey($client);
+        $this->apiKey = app(ClientChannelService::class)->regenerateApiKey($client);
         $this->confirmRegen = false;
 
         $this->dispatch('toast', message: "New API key issued for <b>{$client->name}</b>");
@@ -496,7 +497,7 @@ class ClientsManager extends Component
         }
 
         try {
-            app(ClientService::class)->saveWebhookUrl($client, $this->webhookUrl);
+            app(ClientChannelService::class)->saveWebhookUrl($client, $this->webhookUrl);
             $this->dispatch('toast', message: 'Webhook URL updated');
         } catch (\InvalidArgumentException $e) {
             $this->dispatch('toast', message: $e->getMessage());
