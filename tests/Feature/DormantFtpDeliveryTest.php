@@ -199,7 +199,7 @@ class DormantFtpDeliveryTest extends TestCase
 
     private function createClientPortalSession(): array
     {
-        $client = Client::firstOrFail();
+        $client = Client::where('status', 'active')->firstOrFail();
         $role = Role::where('type', 'client')->first() ?? Role::firstOrFail();
 
         $user = ClientUser::create([
