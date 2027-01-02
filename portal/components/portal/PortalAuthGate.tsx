@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import type { PortalLoginUserInfo } from "../../app/types";
+import { LARAVEL_API_BASE } from "../../lib/config";
 
 interface PortalAuthGateProps {
   onLoginSuccess: (
@@ -33,8 +34,7 @@ export default function PortalAuthGate({
     setGateError("");
 
     try {
-      const baseUrl = process.env.NEXT_PUBLIC_LARAVEL_URL ?? "http://localhost:8000";
-      const res = await fetch(`${baseUrl}/api/v1/portal/login`, {
+      const res = await fetch(`${LARAVEL_API_BASE}/api/v1/portal/login`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -68,8 +68,7 @@ export default function PortalAuthGate({
     setGateError("");
 
     try {
-      const baseUrl = process.env.NEXT_PUBLIC_LARAVEL_URL ?? "http://localhost:8000";
-      const res = await fetch(`${baseUrl}/api/v1/portal/context`, {
+      const res = await fetch(`${LARAVEL_API_BASE}/api/v1/portal/context`, {
         headers: {
           "X-API-Key": gateApiKey,
           Accept: "application/json",

@@ -10,6 +10,7 @@ import {
   setApiKey,
   setPortalToken,
 } from "../lib/auth";
+import { ADMIN_URL, LARAVEL_API_BASE as LARAVEL_BASE } from "../lib/config";
 import { downloadMedia } from "../lib/download";
 import { createEcho } from "../lib/echo";
 import { GRADS, saveBlob, storyPlain, wordDoc, xmlBundle } from "../lib/format";
@@ -39,13 +40,7 @@ import type {
   WireViewMode,
 } from "./types";
 
-// COS-62: staff-only surfaces are reachable from the portal via env config —
-// never hardcoded localhost defaults.
-const ADMIN_URL =
-  process.env.NEXT_PUBLIC_ADMIN_URL ??
-  `${process.env.NEXT_PUBLIC_LARAVEL_URL ?? "http://localhost:8000"}/admin`;
-
-const LARAVEL_BASE = process.env.NEXT_PUBLIC_LARAVEL_URL ?? "http://localhost:8000";
+// COS-62: staff-only surfaces are reachable from the portal via env config (lib/config.ts).
 
 interface StoryPublishedEvent {
   public_id: string;

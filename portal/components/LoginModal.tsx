@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import ForgotPasswordModal from './ForgotPasswordModal';
+import { LARAVEL_API_BASE } from '../lib/config';
+import type { PortalLoginUserInfo } from '../app/types';
 
 export default function LoginModal({
   isOpen,
@@ -8,7 +10,7 @@ export default function LoginModal({
 }: {
   isOpen: boolean;
   onClose: () => void;
-  onSuccess: (token: string, clientInfo: any, authType: 'portal' | 'apikey') => void;
+  onSuccess: (token: string, clientInfo: PortalLoginUserInfo, authType: 'portal' | 'apikey') => void;
 }) {
   const [mode, setMode] = useState<'email' | 'apikey'>('email');
   const [email, setEmail] = useState('');
@@ -28,8 +30,7 @@ export default function LoginModal({
     setError('');
 
     try {
-      const baseUrl = process.env.NEXT_PUBLIC_LARAVEL_URL ?? 'http://localhost:8000';
-      const res = await fetch(`${baseUrl}/api/v1/portal/login`, {
+      const res = await fetch(`${LARAVEL_API_BASE}/api/v1/portal/login`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -45,8 +46,8 @@ export default function LoginModal({
 
       const data = await res.json();
       onSuccess(data.token, data.client_user, 'portal');
-    } catch (err: any) {
-      setError(err.message || 'Failed to login');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to login');
     } finally {
       setLoading(false);
     }
@@ -60,8 +61,7 @@ export default function LoginModal({
     setError('');
 
     try {
-      const baseUrl = process.env.NEXT_PUBLIC_LARAVEL_URL ?? 'http://localhost:8000';
-      const res = await fetch(`${baseUrl}/api/v1/portal/context`, {
+      const res = await fetch(`${LARAVEL_API_BASE}/api/v1/portal/context`, {
         headers: {
           'X-API-Key': apiKey,
           'Accept': 'application/json'
@@ -78,8 +78,8 @@ export default function LoginModal({
       } else {
         throw new Error('Invalid response from server');
       }
-    } catch (err: any) {
-      setError(err.message || 'Failed to login');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to login');
     } finally {
       setLoading(false);
     }

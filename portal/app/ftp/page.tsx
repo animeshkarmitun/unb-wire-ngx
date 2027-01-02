@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
-import { portalFetch } from "../../lib/api";
+import { getApiErrorMessage, portalFetch, type PortalApiError } from "../../lib/api";
 
 interface FtpChannel {
   id: number;
@@ -100,11 +100,12 @@ export default function FtpPage() {
         const prof = await portalFetch<Profile>("/api/v1/portal/profile");
         setProfile(prof);
         await loadChannel();
-      } catch (err: any) {
-        if (err?.status === 404) {
+      } catch (err: unknown) {
+        const apiErr = err as Partial<PortalApiError>;
+        if (apiErr?.status === 404) {
           setFeatureEnabled(false);
         } else {
-          setError(err?.body?.message || "Failed to load FTP settings");
+          setError(getApiErrorMessage(err, "Failed to load FTP settings"));
         }
       } finally {
         setLoading(false);
@@ -112,9 +113,12 @@ export default function FtpPage() {
     })();
   }, [loadChannel]);
 
-  useEffect(() => {
-    if (tab === "notifications") loadFtpNotifs();
-  }, [tab, loadFtpNotifs]);
+  const handleTabChange = (nextTab: "channel" | "notifications") => {
+    setTab(nextTab);
+    if (nextTab === "notifications") {
+      void loadFtpNotifs();
+    }
+  };
 
   const save = async () => {
     setSaving(true);
@@ -133,11 +137,8 @@ export default function FtpPage() {
       setMsg(data.message || "Saved");
       setIsError(false);
       setTimeout(() => setMsg(null), 4000);
-    } catch (err: any) {
-      const text = err?.body?.errors
-        ? Object.values(err.body.errors).flat().join(", ")
-        : err?.body?.message || "Failed to save";
-      setMsg(text);
+    } catch (err: unknown) {
+      setMsg(getApiErrorMessage(err, "Failed to save"));
       setIsError(true);
     } finally {
       setSaving(false);
@@ -155,9 +156,10 @@ export default function FtpPage() {
         body: JSON.stringify(body),
       });
       setTestMsg({ ok: data.ok, text: data.message });
-    } catch (err: any) {
-      const text = err?.body?.message || (err?.status === 422 ? err?.body?.message : "Test failed");
-      setTestMsg({ ok: err?.body?.ok === true, text });
+    } catch (err: unknown) {
+      const apiErr = err as Partial<PortalApiError>;
+      const text = getApiErrorMessage(err, "Test failed");
+      setTestMsg({ ok: apiErr?.body?.ok === true, text });
     } finally {
       setTesting(false);
     }
@@ -176,8 +178,8 @@ export default function FtpPage() {
       setMsg(data.message);
       setIsError(false);
       setTimeout(() => setMsg(null), 4000);
-    } catch (err: any) {
-      setMsg(err?.body?.message || "Failed");
+    } catch (err: unknown) {
+      setMsg(getApiErrorMessage(err, "Failed"));
       setIsError(true);
     } finally {
       setSaving(false);
@@ -199,8 +201,8 @@ export default function FtpPage() {
       setUsername("");
       setMsg(data.message || "Removed");
       setIsError(false);
-    } catch (err: any) {
-      setMsg(err?.body?.message || "Failed to remove");
+    } catch (err: unknown) {
+      setMsg(getApiErrorMessage(err, "Failed to remove"));
       setIsError(true);
     } finally {
       setSaving(false);
@@ -283,7 +285,7 @@ export default function FtpPage() {
         <main className="max-w-[640px] mx-auto px-6 py-16 text-center">
           <h1 className="font-serif text-xl font-bold mb-3">FTP management</h1>
           <p className="text-sm text-[#7c7f8c]">
-            Only your organisation's admin portal user can manage the FTP channel.
+            Only your organisation&apos;s admin portal user can manage the FTP channel.
             Contact your administrator or UNB support to make changes.
           </p>
         </main>
@@ -312,22 +314,22 @@ export default function FtpPage() {
       <main className="max-w-[720px] mx-auto px-6 py-10">
         <h1 className="font-serif text-2xl font-bold mb-2">FTP delivery</h1>
         <p className="text-xs text-[#7c7f8c] mb-6">
-          Manage how stories are pushed to your newsroom's FTP server. Changes go live
-          immediately — use "Test connection" to verify before relying on them.
+          Manage how stories are pushed to your newsroom&apos;s FTP server. Changes go live
+          immediately — use &quot;Test connection&quot; to verify before relying on them.
         </p>
 
         {/* Tabs */}
         <div className="flex gap-1 border-b border-[#eceae5] mb-6">
           <button
             type="button"
-            onClick={() => setTab("channel")}
+            onClick={() => handleTabChange("channel")}
             className={`px-4 py-2 text-xs font-semibold border-b-2 -mb-px ${tab === "channel" ? "border-[#e5484d] text-[#16204a]" : "border-transparent text-[#7c7f8c] hover:text-[#16204a]"}`}
           >
             FTP channel
           </button>
           <button
             type="button"
-            onClick={() => setTab("notifications")}
+            onClick={() => handleTabChange("notifications")}
             className={`px-4 py-2 text-xs font-semibold border-b-2 -mb-px ${tab === "notifications" ? "border-[#e5484d] text-[#16204a]" : "border-transparent text-[#7c7f8c] hover:text-[#16204a]"}`}
           >
             FTP notifications

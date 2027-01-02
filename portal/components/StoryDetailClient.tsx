@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import LocalTime from "./LocalTime";
 import { combinedAuthHeaders } from "../lib/auth";
+import { LARAVEL_API_BASE } from "../lib/config";
 import { downloadMedia } from "../lib/download";
 import { saveBlob, storyPlain, wordDoc, xmlBundle } from "../lib/format";
 import { storyLabels } from "../lib/labels";
@@ -24,6 +25,23 @@ interface StoryDetail {
   media?: WireMedia[];
 }
 
+function toWireStory(story: StoryDetail): WireStory {
+  return {
+    id: story.public_id,
+    public_id: story.public_id,
+    headline: story.headline,
+    brief: story.brief ?? "",
+    body_html: story.body_html ?? "",
+    category: story.category ?? "General",
+    language: story.language ?? "en",
+    published_at: story.published_at ?? new Date().toISOString(),
+    status: "published",
+    is_breaking: Boolean(story.is_breaking),
+    tags: story.tags ?? [],
+    caps: story.caps ?? [],
+  };
+}
+
 export default function StoryDetailClient({ id }: { id: string }) {
   const [story, setStory] = useState<StoryDetail | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "auth_required" | "not_found">("loading");
@@ -36,7 +54,6 @@ export default function StoryDetailClient({ id }: { id: string }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    const base = process.env.NEXT_PUBLIC_LARAVEL_URL ?? "http://localhost:8000";
 
     async function load() {
       const headers = combinedAuthHeaders();
@@ -46,7 +63,7 @@ export default function StoryDetailClient({ id }: { id: string }) {
       }
 
       try {
-        const res = await fetch(`${base}/api/v1/portal/story/${encodeURIComponent(id)}`, {
+        const res = await fetch(`${LARAVEL_API_BASE}/api/v1/portal/story/${encodeURIComponent(id)}`, {
           headers,
           cache: "no-store",
           signal: controller.signal,
@@ -72,8 +89,8 @@ export default function StoryDetailClient({ id }: { id: string }) {
 
         setStory(data);
         setState("ready");
-      } catch (err: any) {
-        if (err?.name !== "AbortError") {
+      } catch (err: unknown) {
+        if (!(err instanceof Error && err.name === "AbortError")) {
           setState("not_found");
         }
       }
@@ -162,21 +179,7 @@ export default function StoryDetailClient({ id }: { id: string }) {
             type="button"
             className="px-3 py-1.5 rounded-lg border border-[#e3e1da] bg-white text-xs font-semibold text-[#4b4e5c] hover:border-[#16204a] hover:text-[#16204a] cursor-pointer"
             onClick={() => {
-              const ws: WireStory = {
-                id: story.public_id,
-                public_id: story.public_id,
-                headline: story.headline,
-                brief: story.brief ?? "",
-                body_html: story.body_html ?? "",
-                category: story.category ?? "General",
-                language: story.language ?? "en",
-                published_at: story.published_at ?? new Date().toISOString(),
-                status: "published",
-                is_breaking: Boolean(story.is_breaking),
-                tags: story.tags ?? [],
-                caps: story.caps ?? [],
-              };
-              navigator.clipboard?.writeText(storyPlain(ws)).catch(() => {});
+              navigator.clipboard?.writeText(storyPlain(toWireStory(story))).catch(() => {});
               flashMsg("Text copied");
             }}
           >
@@ -186,21 +189,7 @@ export default function StoryDetailClient({ id }: { id: string }) {
             type="button"
             className="px-3 py-1.5 rounded-lg border border-[#e3e1da] bg-white text-xs font-semibold text-[#4b4e5c] hover:border-[#16204a] hover:text-[#16204a] cursor-pointer"
             onClick={() => {
-              const ws: WireStory = {
-                id: story.public_id,
-                public_id: story.public_id,
-                headline: story.headline,
-                brief: story.brief ?? "",
-                body_html: story.body_html ?? "",
-                category: story.category ?? "General",
-                language: story.language ?? "en",
-                published_at: story.published_at ?? new Date().toISOString(),
-                status: "published",
-                is_breaking: Boolean(story.is_breaking),
-                tags: story.tags ?? [],
-                caps: story.caps ?? [],
-              };
-              saveBlob(wordDoc([ws]), `unb-${story.public_id}.doc`, "application/msword");
+              saveBlob(wordDoc([toWireStory(story)]), `unb-${story.public_id}.doc`, "application/msword");
               flashMsg("Word downloaded");
             }}
           >
@@ -210,21 +199,7 @@ export default function StoryDetailClient({ id }: { id: string }) {
             type="button"
             className="px-3 py-1.5 rounded-lg border border-[#e3e1da] bg-white text-xs font-semibold text-[#4b4e5c] hover:border-[#16204a] hover:text-[#16204a] cursor-pointer"
             onClick={() => {
-              const ws: WireStory = {
-                id: story.public_id,
-                public_id: story.public_id,
-                headline: story.headline,
-                brief: story.brief ?? "",
-                body_html: story.body_html ?? "",
-                category: story.category ?? "General",
-                language: story.language ?? "en",
-                published_at: story.published_at ?? new Date().toISOString(),
-                status: "published",
-                is_breaking: Boolean(story.is_breaking),
-                tags: story.tags ?? [],
-                caps: story.caps ?? [],
-              };
-              saveBlob(xmlBundle([ws]), `unb-${story.public_id}.xml`, "application/xml");
+              saveBlob(xmlBundle([toWireStory(story)]), `unb-${story.public_id}.xml`, "application/xml");
               flashMsg("XML downloaded");
             }}
           >

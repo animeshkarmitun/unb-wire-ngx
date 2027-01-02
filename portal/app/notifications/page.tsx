@@ -35,23 +35,26 @@ export default function NotificationsPage() {
   const [filter, setFilter] = useState<"all" | "unread">("all");
   const [actionMsg, setActionMsg] = useState<string | null>(null);
 
-  const fetchNotifications = async (currentFilter: "all" | "unread") => {
-    try {
-      const res = await portalFetch<NotificationResponse>(
-        `/api/v1/portal/notifications?filter=${currentFilter}`
-      );
-      setNotifications(res.data || []);
-      setUnreadCount(res.unread_count || 0);
-    } catch (err) {
-      console.error("Failed to load notifications", err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    setLoading(true);
-    fetchNotifications(filter);
+    let cancelled = false;
+    portalFetch<NotificationResponse>(
+      `/api/v1/portal/notifications?filter=${filter}`
+    )
+      .then((res) => {
+        if (cancelled) return;
+        setNotifications(res.data || []);
+        setUnreadCount(res.unread_count || 0);
+      })
+      .catch((err) => {
+        if (!cancelled) console.error("Failed to load notifications", err);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [filter]);
 
   const showToast = (msg: string) => {
@@ -204,7 +207,12 @@ export default function NotificationsPage() {
         <div className="flex items-center gap-2 border-b border-[#eceae5] pb-3 mb-6">
           <button
             type="button"
-            onClick={() => setFilter("all")}
+            onClick={() => {
+              if (filter !== "all") {
+                setLoading(true);
+                setFilter("all");
+              }
+            }}
             className={`px-3 py-1 rounded-full text-xs font-semibold transition-colors ${
               filter === "all"
                 ? "bg-[#16204a] text-white"
@@ -215,7 +223,12 @@ export default function NotificationsPage() {
           </button>
           <button
             type="button"
-            onClick={() => setFilter("unread")}
+            onClick={() => {
+              if (filter !== "unread") {
+                setLoading(true);
+                setFilter("unread");
+              }
+            }}
             className={`px-3 py-1 rounded-full text-xs font-semibold transition-colors flex items-center gap-1.5 ${
               filter === "unread"
                 ? "bg-[#16204a] text-white"
