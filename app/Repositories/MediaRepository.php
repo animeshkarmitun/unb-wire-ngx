@@ -192,6 +192,86 @@ class MediaRepository
         return Category::whereNull('parent_id')->pluck('name_en')->filter()->values();
     }
 
+    public function latestApSyncAt(): ?string
+    {
+        return MediaAsset::where('source', 'ap')->max('created_at');
+    }
+
+    public function apCountOnDate(string $date): int
+    {
+        return MediaAsset::where('source', 'ap')
+            ->whereDate('created_at', $date)
+            ->count();
+    }
+
+    public function totalApCount(): int
+    {
+        return MediaAsset::where('source', 'ap')->count();
+    }
+
+    /**
+     * @return array{assets: Collection, filteredTotal: int}
+     */
+    public function searchApAssets(
+        string $category,
+        string $subCategory,
+        string $tag,
+        string $search,
+        int $limit,
+    ): array {
+        $q = MediaAsset::where('source', 'ap');
+
+        if ($category !== 'all') {
+            $cat = strtolower($category);
+            $q->where(function ($sub) use ($cat) {
+                $sub->where('event_label', $cat)
+                    ->orWhere('caption', 'like', "%{$cat}%")
+                    ->orWhere('en_tags', 'like', "%{$cat}%");
+            });
+        }
+
+        if ($subCategory !== 'all') {
+            $sub = $subCategory;
+            $q->where(function ($query) use ($sub) {
+                $query->where('location_city', 'like', "%{$sub}%")
+                    ->orWhere('location_country', 'like', "%{$sub}%")
+                    ->orWhere('en_tags', 'like', "%{$sub}%");
+            });
+        }
+
+        if ($tag !== '') {
+            $t = trim($tag);
+            $q->where(function ($query) use ($t) {
+                $query->where('en_tags', 'like', "%{$t}%")
+                    ->orWhere('caption', 'like', "%{$t}%");
+            });
+        }
+
+        if ($search !== '') {
+            $s = trim($search);
+            $q->where(function ($query) use ($s) {
+                $query->where('title', 'like', "%{$s}%")
+                    ->orWhere('caption', 'like', "%{$s}%")
+                    ->orWhere('location_city', 'like', "%{$s}%")
+                    ->orWhere('location_country', 'like', "%{$s}%")
+                    ->orWhere('event_label', 'like', "%{$s}%");
+            });
+        }
+
+        $filteredTotal = (clone $q)->count();
+        $assets = $q->orderByDesc('captured_at')->orderByDesc('created_at')->take($limit)->get();
+
+        return [
+            'assets' => $assets,
+            'filteredTotal' => $filteredTotal,
+        ];
+    }
+
+    public function incrementDownloadCount(MediaAsset $asset): void
+    {
+        $asset->increment('download_count');
+    }
+
     // ─── Write Methods ─────────────────────────────────────────
 
     public function create(array $data): MediaAsset

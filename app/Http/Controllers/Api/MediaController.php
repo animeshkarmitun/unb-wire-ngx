@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\ExportMediaRequest;
 use App\Jobs\ExportMediaZipJob;
 use App\Models\ClientUser;
 use App\Models\MediaAsset;
@@ -87,14 +88,9 @@ class MediaController extends Controller
         return response()->json(['url' => $url, 'expires_in' => 300]);
     }
 
-    public function export(Request $request, MediaZipExportService $exportService): JsonResponse
+    public function export(ExportMediaRequest $request, MediaZipExportService $exportService): JsonResponse
     {
-        $validated = $request->validate([
-            'asset_ids' => ['required', 'array', 'min:1', 'max:50'],
-            'asset_ids.*' => ['required'],
-            'variant' => ['nullable', 'string', 'in:original,webp,large,medium,small,thumb'],
-            'async' => ['nullable', 'boolean'],
-        ]);
+        $validated = $request->validated();
 
         $client = $request->attributes->get('client');
         if (! $client) {

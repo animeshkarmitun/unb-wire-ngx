@@ -3,10 +3,11 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\UpdatePortalPasswordRequest;
+use App\Http\Requests\UpdatePortalProfileRequest;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Validation\Rule;
 
 class PortalProfileController extends Controller
 {
@@ -14,11 +15,6 @@ class PortalProfileController extends Controller
     {
         $user = $request->attributes->get('clientUser');
         $client = $request->attributes->get('client');
-
-        $initials = collect(explode(' ', $client->name))
-            ->map(fn ($w) => strtoupper(substr($w, 0, 1)))
-            ->take(2)
-            ->implode('');
 
         return response()->json([
             'id' => $user->id,
@@ -30,29 +26,19 @@ class PortalProfileController extends Controller
             ],
             'client' => [
                 'name' => $client->name,
-                'initials' => $initials,
+                'initials' => $this->clientInitials($client->name),
                 'status' => $client->status,
             ],
             'last_login_at' => $user->last_login_at?->toISOString(),
         ]);
     }
 
-    public function update(Request $request): JsonResponse
+    public function update(UpdatePortalProfileRequest $request): JsonResponse
     {
         $user = $request->attributes->get('clientUser');
         $client = $request->attributes->get('client');
 
-        $validated = $request->validate([
-            'name' => ['sometimes', 'string', 'max:120'],
-            'email' => ['sometimes', 'email', Rule::unique('client_users', 'email')->ignore($user->id, $user->getKeyName())],
-        ]);
-
-        $user->update($validated);
-
-        $initials = collect(explode(' ', $client->name))
-            ->map(fn ($w) => strtoupper(substr($w, 0, 1)))
-            ->take(2)
-            ->implode('');
+        $user->update($request->validated());
 
         return response()->json([
             'id' => $user->id,
@@ -63,21 +49,17 @@ class PortalProfileController extends Controller
             ],
             'client' => [
                 'name' => $client->name,
-                'initials' => $initials,
+                'initials' => $this->clientInitials($client->name),
                 'status' => $client->status,
             ],
             'last_login_at' => $user->last_login_at?->toISOString(),
         ]);
     }
 
-    public function updatePassword(Request $request): JsonResponse
+    public function updatePassword(UpdatePortalPasswordRequest $request): JsonResponse
     {
         $user = $request->attributes->get('clientUser');
-
-        $validated = $request->validate([
-            'current_password' => ['required', 'string'],
-            'password' => ['required', 'string', 'min:8', 'confirmed'],
-        ]);
+        $validated = $request->validated();
 
         if (! Hash::check($validated['current_password'], $user->password)) {
             return response()->json([
@@ -91,5 +73,13 @@ class PortalProfileController extends Controller
         $user->tokens()->when($currentTokenId, fn ($q) => $q->where('id', '!=', $currentTokenId))->delete();
 
         return response()->json(['message' => 'Password updated']);
+    }
+
+    private function clientInitials(string $name): string
+    {
+        return collect(explode(' ', $name))
+            ->map(fn ($w) => strtoupper(substr($w, 0, 1)))
+            ->take(2)
+            ->implode('');
     }
 }

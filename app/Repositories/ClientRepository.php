@@ -60,9 +60,9 @@ class ClientRepository
         return Client::first();
     }
 
-    public function allOrdered(): Collection
+    public function allOrdered(array $columns = ['*']): Collection
     {
-        return Client::orderBy('name')->get();
+        return Client::orderBy('name')->get($columns);
     }
 
     public function activeCount(): int
