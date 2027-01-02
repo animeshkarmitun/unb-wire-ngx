@@ -18,7 +18,7 @@
               <div class="rv-row"><span class="k">Attachments</span><span class="v">{{ count($attachedMedia) ? count($attachedMedia).' items attached' : 'None' }}</span></div>
 
               <div class="rv-group-title">Organize &amp; access <button type="button" class="rv-edit" wire:click="go(3)">Edit</button></div>
-              <div class="rv-row"><span class="k">Category</span><span class="v">{{ $categoryId ? (optional(\App\Models\Category::find($categoryId))->name_en ?: 'Category #'.$categoryId) : 'Not selected' }}</span></div>
+              <div class="rv-row"><span class="k">Category</span><span class="v">{{ $categoryId ? ($selectedCategoryName ?: 'Category #'.$categoryId) : 'Not selected' }}</span></div>
               <div class="rv-row"><span class="k">Tags</span><span class="v">{{ count($tags) ? implode(', #', array_map(fn($t) => '#'.$t, $tags)) : '—' }}</span></div>
               <div class="rv-row"><span class="k">Access</span><span class="v">{{ $access === 'exclusive' ? 'Exclusive distribution' : 'Standard — all subscribers' }}</span></div>
               <div class="rv-row">

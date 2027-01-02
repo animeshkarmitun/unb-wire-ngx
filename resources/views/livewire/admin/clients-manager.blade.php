@@ -696,9 +696,8 @@
         <button type="button" class="mo-close" wire:click="$set('showPauseModal', false)" aria-label="Close pause dialog">✕</button>
       </div>
       <div class="mo-body">
-        @php $pClient = $pauseClientId ? \App\Models\Client::find($pauseClientId) : null; @endphp
         <div class="field-hint" style="margin-bottom:14px">
-          Deliveries to <b>{{ $pClient?->name ?? 'Client' }}</b> will be held (queued, not sent) until you resume. Portal login stays active but the wire stops updating.
+          Deliveries to <b>{{ $pauseClient?->name ?? 'Client' }}</b> will be held (queued, not sent) until you resume. Portal login stays active but the wire stops updating.
         </div>
         <div class="field">
           <label class="field-label">Reason <span class="req">*</span></label>
@@ -734,9 +733,8 @@
         <button type="button" class="mo-close" wire:click="$set('showDeactModal', false)" aria-label="Close deactivate dialog">✕</button>
       </div>
       <div class="mo-body">
-        @php $dClient = $deactClientId ? \App\Models\Client::find($deactClientId) : null; @endphp
         <div class="field-hint" style="margin-bottom:14px">
-          This offboards <b>{{ $dClient?->name ?? 'Client' }}</b>: portal access revoked, all channels stopped, API keys invalidated. Download history and invoices are kept for records. You can reactivate later.
+          This offboards <b>{{ $deactivateClient?->name ?? 'Client' }}</b>: portal access revoked, all channels stopped, API keys invalidated. Download history and invoices are kept for records. You can reactivate later.
         </div>
         <label class="addon-check" style="font-weight:600">
           <input type="checkbox" wire:model.live="deactConfirmed" id="deactCheck">

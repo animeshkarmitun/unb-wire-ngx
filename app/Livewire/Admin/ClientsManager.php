@@ -810,8 +810,14 @@ class ClientsManager extends Component
         $packages = app(PackageRepository::class)->activePackages();
         $selected = $this->selectedId ? app(ClientRepository::class)->findWithAdminRelations($this->selectedId) : null;
         $selectedMeta = $selected ? $service->getClientMeta($selected) : [];
+        $pauseClient = $this->pauseClientId
+            ? ($clients->firstWhere('id', $this->pauseClientId) ?? app(ClientRepository::class)->findWithRelations($this->pauseClientId))
+            : null;
+        $deactivateClient = $this->deactClientId
+            ? ($clients->firstWhere('id', $this->deactClientId) ?? app(ClientRepository::class)->findWithRelations($this->deactClientId))
+            : null;
 
-        return view('livewire.admin.clients-manager', compact('clients', 'packages', 'selected', 'selectedMeta'));
+        return view('livewire.admin.clients-manager', compact('clients', 'packages', 'selected', 'selectedMeta', 'pauseClient', 'deactivateClient'));
     }
 
     private function selectedClient(array $relations = []): ?Client

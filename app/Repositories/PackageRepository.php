@@ -38,6 +38,14 @@ class PackageRepository
         return Package::where('status', 'active')->get();
     }
 
+    public function distributionPreviewTiers(): Collection
+    {
+        return Package::whereIn('code', ['PREMIUM-BUNDLE', 'STANDARD-NEWS', 'BASIC-NEWS'])
+            ->where('status', 'active')
+            ->orderByRaw("CASE WHEN code = 'PREMIUM-BUNDLE' THEN 1 WHEN code = 'STANDARD-NEWS' THEN 2 ELSE 3 END")
+            ->get(['id', 'code', 'name', 'stories_quota', 'media_quota', 'entitlement_filter']);
+    }
+
     public function subscriberCount(int $packageId): int
     {
         return ClientPackage::currentlyActive()

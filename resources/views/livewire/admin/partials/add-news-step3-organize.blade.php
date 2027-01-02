@@ -123,13 +123,7 @@
               <div class="dist-preview">
                 <div class="dist-title">Who gets what</div>
                 <div id="distRows">
-                  @php
-                    $tiers = \App\Models\Package::whereIn('code', ['PREMIUM-BUNDLE', 'STANDARD-NEWS', 'BASIC-NEWS'])
-                        ->where('status', 'active')
-                        ->orderByRaw("CASE WHEN code = 'PREMIUM-BUNDLE' THEN 1 WHEN code = 'STANDARD-NEWS' THEN 2 ELSE 3 END")
-                        ->get(['id', 'code', 'name', 'stories_quota', 'media_quota', 'entitlement_filter']);
-                  @endphp
-                  @foreach($tiers as $t)
+                  @foreach($distributionTiers as $t)
                     @php
                       $filter = (array) ($t->entitlement_filter ?? []);
                       $photos = in_array('photo', (array) ($filter['media_kinds'] ?? []), true);

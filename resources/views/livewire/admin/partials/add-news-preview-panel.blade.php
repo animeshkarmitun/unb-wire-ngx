@@ -18,7 +18,7 @@
         </div>
         <div class="pv-body" id="pvBody" wire:ignore>
           @php
-            $pvCat = $categoryId ? (optional(\App\Models\Category::find($categoryId))->name_en ?: 'Category') : 'Category';
+            $pvCat = $selectedCategoryName ?: 'Category';
             $pvWords = str_word_count(strip_tags($bodyHtml));
             $pvRead = max(1, round($pvWords / 200));
             $pvParas = array_values(array_filter(array_map('trim', explode("\n", strip_tags($bodyHtml))), fn($p)=>$p!==''));

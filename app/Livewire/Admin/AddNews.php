@@ -4,6 +4,7 @@ namespace App\Livewire\Admin;
 
 use App\Repositories\CategoryRepository;
 use App\Repositories\MediaRepository;
+use App\Repositories\PackageRepository;
 use App\Repositories\StoryRepository;
 use App\Services\AiService;
 use App\Services\DocxImportService;
@@ -1010,7 +1011,13 @@ class AddNews extends Component
         $subs = $this->categoryId ? $catRepo->subcategoriesOf((int) $this->categoryId) : collect();
         $media = app(MediaRepository::class)->libraryAssets(24);
         $notes = $this->storyId ? app(StoryRepository::class)->internalNotes($this->storyId) : collect();
+        $distributionTiers = app(PackageRepository::class)->distributionPreviewTiers();
+        $selectedCategoryName = null;
+        if ($this->categoryId) {
+            $selectedCategoryName = $cats->firstWhere('id', (int) $this->categoryId)?->name_en
+                ?? $catRepo->findById((int) $this->categoryId)?->name_en;
+        }
 
-        return view('livewire.admin.add-news', compact('cats', 'subs', 'media', 'notes'));
+        return view('livewire.admin.add-news', compact('cats', 'subs', 'media', 'notes', 'distributionTiers', 'selectedCategoryName'));
     }
 }
