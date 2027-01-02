@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import React from "react";
-import { TW_CAT_DOT, timeAgo } from "../../lib/format";
+import { formatDualTime, htmlToParagraphs, TW_CAT_DOT, timeAgo } from "../../lib/format";
 import type { WireStory } from "../../app/types";
 
 interface WireTableViewProps {
@@ -112,13 +113,18 @@ export default function WireTableView({
                 const isExpanded = expandedTable.has(s.id);
                 const isRowActive = twActiveIdx === idx;
                 const isFresh = freshIds.has(s.id);
+                const copyDone = Boolean(flashStates[`copy_${s.id}`]);
+                const wordDone = Boolean(flashStates[`word_${s.id}`]);
+                const xmlDone = Boolean(flashStates[`xml_${s.id}`]);
 
                 return (
                   <React.Fragment key={s.id}>
                     <tr
                       className={`tw-row${isSelected ? " selected" : ""}${
-                        isLocked ? " tw-locked" : ""
-                      }${isRowActive ? " tw-active" : ""}${isFresh ? " fresh" : ""}`}
+                        s.is_breaking ? " breaking" : ""
+                      }${isLocked ? " tw-locked" : ""}${isRowActive ? " tw-active" : ""}${
+                        isFresh ? " fresh" : ""
+                      }`}
                       onClick={() => {
                         if (!isLocked) onRowClick(s, idx);
                       }}
@@ -126,12 +132,13 @@ export default function WireTableView({
                       <td className="tw-check" onClick={(e) => e.stopPropagation()}>
                         <input
                           type="checkbox"
+                          aria-label={`Select story: ${s.headline}`}
                           checked={isSelected}
                           disabled={isLocked}
                           onChange={(e) => onToggleSelect(s.id, e.target.checked)}
                         />
                       </td>
-                      <td className="tw-time">
+                      <td className="tw-time" title={formatDualTime(s.published_at)}>
                         {typeof s.mins === "number" ? timeAgo(s.mins) : timeAgo(s.published_at)}
                       </td>
                       <td>
@@ -141,6 +148,16 @@ export default function WireTableView({
                         </span>
                       </td>
                       <td className="tw-head-cell">
+                        {s.is_breaking && (
+                          <span className="st-badge breaking" style={{ marginRight: "6px" }}>
+                            Breaking
+                          </span>
+                        )}
+                        {s.is_corrected && (
+                          <span className="st-badge corrected" style={{ marginRight: "6px" }}>
+                            Corrected
+                          </span>
+                        )}
                         {s.headline}
                         {s.from_archive ? (
                           <span className="ml-2 text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-[#eceaf5] text-[#5b5fc7]">
@@ -187,21 +204,21 @@ export default function WireTableView({
                       <td className="tw-ex">{s.ex === "you" ? "★" : ""}</td>
                       <td className="tw-acts" onClick={(e) => e.stopPropagation()}>
                         {isLocked ? (
-                          <button
+                          <a
                             className="st-btn lock-cta-inline"
-                            type="button"
-                            onClick={(e) => {
-                              (e.target as HTMLButtonElement).textContent = "✓ Request sent";
-                            }}
+                            href={`mailto:subscription@unbnews.org?subject=${encodeURIComponent(
+                              `Access request: ${s.headline}`
+                            )}`}
                           >
-                            Add to package
-                          </button>
+                            Request access
+                          </a>
                         ) : (
                           <>
                             <button
-                              className="tw-act"
+                              className={`tw-act${copyDone ? " done" : ""}`}
                               type="button"
-                              title="Copy text"
+                              aria-label={flashStates[`copy_${s.id}`] || "Copy text"}
+                              title={flashStates[`copy_${s.id}`] || "Copy text"}
                               onClick={() => onCopyStory(s, `copy_${s.id}`)}
                             >
                               <svg
@@ -216,9 +233,10 @@ export default function WireTableView({
                               </svg>
                             </button>
                             <button
-                              className="tw-act"
+                              className={`tw-act${wordDone ? " done" : ""}`}
                               type="button"
-                              title="Download Word"
+                              aria-label={flashStates[`word_${s.id}`] || "Download Word"}
+                              title={flashStates[`word_${s.id}`] || "Download Word"}
                               onClick={() => onDownloadWord(s, `word_${s.id}`)}
                             >
                               <svg
@@ -234,9 +252,10 @@ export default function WireTableView({
                               </svg>
                             </button>
                             <button
-                              className="tw-act"
+                              className={`tw-act${xmlDone ? " done" : ""}`}
                               type="button"
-                              title="Download XML"
+                              aria-label={flashStates[`xml_${s.id}`] || "Download XML"}
+                              title={flashStates[`xml_${s.id}`] || "Download XML"}
                               onClick={() => onDownloadXml(s, `xml_${s.id}`)}
                             >
                               <svg
@@ -259,19 +278,26 @@ export default function WireTableView({
                       <tr className="tw-detail">
                         <td colSpan={7}>
                           <div className="tw-detail-box">
-                            <div className="tw-detail-brief">{s.brief}</div>
+                            <div className="tw-detail-body">
+                              {htmlToParagraphs(s.body_html || s.brief).map((p, pIdx) => (
+                                <p key={pIdx} className="tw-detail-brief">
+                                  {p}
+                                </p>
+                              ))}
+                            </div>
                             <div
                               className="st-tags"
                               style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}
                             >
                               {s.tags.map((tag) => (
-                                <span
+                                <button
                                   key={tag}
+                                  type="button"
                                   className="st-tag"
                                   onClick={() => onSelectTag(tag)}
                                 >
                                   #{tag}
-                                </span>
+                                </button>
                               ))}
                             </div>
                             <div className="st-actions">
@@ -346,6 +372,15 @@ export default function WireTableView({
                                   </svg>
                                   {flashStates[`zip_${s.id}`] || `Photos (${s.caps.length}) ZIP`}
                                 </button>
+                              )}
+                              {s.public_id && (
+                                <Link
+                                  className="st-btn"
+                                  href={`/story/${encodeURIComponent(s.public_id)}`}
+                                  style={{ marginLeft: "auto" }}
+                                >
+                                  Open full story →
+                                </Link>
                               )}
                             </div>
                           </div>

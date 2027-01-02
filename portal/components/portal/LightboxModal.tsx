@@ -3,6 +3,7 @@
 import React, { useEffect } from "react";
 import { downloadMedia } from "../../lib/download";
 import type { LightboxState } from "../../app/types";
+import MediaThumb from "./MediaThumb";
 
 interface LightboxModalProps {
   lightbox: LightboxState;
@@ -44,6 +45,9 @@ export default function LightboxModal({
     <div
       className="lb open"
       id="lightbox"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Media preview"
       onClick={(e) => {
         if ((e.target as HTMLElement).id === "lightbox") {
           onClose();
@@ -54,39 +58,33 @@ export default function LightboxModal({
         className="lb-close"
         id="lbClose"
         type="button"
+        aria-label="Close media preview"
         title="Close (Esc)"
         onClick={onClose}
       >
         ✕
       </button>
-      <button
-        className="lb-nav prev"
-        id="lbPrev"
-        type="button"
-        title="Previous"
-        onClick={onPrev}
-      >
-        ‹
-      </button>
+      {lightbox.items.length > 1 && (
+        <button
+          className="lb-nav prev"
+          id="lbPrev"
+          type="button"
+          aria-label="Previous item"
+          title="Previous"
+          onClick={onPrev}
+        >
+          ‹
+        </button>
+      )}
       <div className="lb-stage">
         <div className={`lb-img ${currentItem.grad}`} id="lbImg">
-          {currentItem.type === "video" ? (
-            <svg viewBox="0 0 24 24" fill="rgba(255,255,255,0.9)" stroke="none">
-              <polygon points="7 4 20 12 7 20 7 4" />
-            </svg>
-          ) : (
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              strokeWidth="1.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <rect x="3" y="3" width="18" height="18" rx="2" />
-              <circle cx="8.5" cy="8.5" r="1.5" />
-              <path d="m21 15-5-5L5 21" />
-            </svg>
-          )}
+          <MediaThumb
+            src={currentItem.preview_url || currentItem.thumb_url}
+            alt={currentItem.cap}
+            isVideo={currentItem.type === "video"}
+            className="w-full h-full object-contain bg-[#0f1730]"
+            iconClassName="w-12 h-12"
+          />
         </div>
         <div className="lb-cap" id="lbCap">
           {currentItem.cap}
@@ -100,8 +98,12 @@ export default function LightboxModal({
             id="lbDl"
             type="button"
             onClick={async () => {
+              if (!currentItem.publicId) {
+                onFlash("lbDl", "Unavailable");
+                return;
+              }
               try {
-                await downloadMedia(currentItem.i || lightbox.index, "original");
+                await downloadMedia(currentItem.publicId, "original");
                 onFlash("lbDl", "Saved");
               } catch {
                 onFlash("lbDl", "Failed");
@@ -113,15 +115,18 @@ export default function LightboxModal({
           </button>
         </div>
       </div>
-      <button
-        className="lb-nav next"
-        id="lbNext"
-        type="button"
-        title="Next"
-        onClick={onNext}
-      >
-        ›
-      </button>
+      {lightbox.items.length > 1 && (
+        <button
+          className="lb-nav next"
+          id="lbNext"
+          type="button"
+          aria-label="Next item"
+          title="Next"
+          onClick={onNext}
+        >
+          ›
+        </button>
+      )}
     </div>
   );
 }

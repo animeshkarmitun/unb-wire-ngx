@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
+import LocalTime from "../../components/LocalTime";
 import { portalFetch } from "../../lib/api";
 
 interface NotificationItem {
@@ -33,17 +34,21 @@ export default function NotificationsPage() {
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const [loading, setLoading] = useState<boolean>(true);
   const [filter, setFilter] = useState<"all" | "unread">("all");
+  const [page, setPage] = useState<number>(1);
+  const [lastPage, setLastPage] = useState<number>(1);
+  const [confirmClearAll, setConfirmClearAll] = useState<boolean>(false);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     portalFetch<NotificationResponse>(
-      `/api/v1/portal/notifications?filter=${filter}`
+      `/api/v1/portal/notifications?filter=${filter}&page=${page}`
     )
       .then((res) => {
         if (cancelled) return;
         setNotifications(res.data || []);
         setUnreadCount(res.unread_count || 0);
+        setLastPage(res.meta?.last_page || 1);
       })
       .catch((err) => {
         if (!cancelled) console.error("Failed to load notifications", err);
@@ -55,7 +60,7 @@ export default function NotificationsPage() {
     return () => {
       cancelled = true;
     };
-  }, [filter]);
+  }, [filter, page]);
 
   const showToast = (msg: string) => {
     setActionMsg(msg);
@@ -110,13 +115,15 @@ export default function NotificationsPage() {
   };
 
   const handleClearAll = async () => {
-    if (!confirm("Are you sure you want to clear all notifications?")) return;
     try {
       await portalFetch("/api/v1/portal/notifications", {
         method: "DELETE",
       });
       setNotifications([]);
       setUnreadCount(0);
+      setPage(1);
+      setLastPage(1);
+      setConfirmClearAll(false);
       showToast("All notifications cleared");
     } catch {
       showToast("Failed to clear notifications");
@@ -146,14 +153,14 @@ export default function NotificationsPage() {
   return (
     <div className="min-h-screen bg-[#faf9f6] text-[#16204a]">
       {/* Header */}
-      <header className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-[#eceae5] px-6 lg:px-10 py-3 flex items-center gap-4">
+      <header className="sticky top-1 z-20 bg-white/95 backdrop-blur border-b border-[#eceae5] px-6 lg:px-10 py-3 flex items-center gap-4">
         <Link href="/" className="flex items-center gap-2">
           <div className="w-8 h-8 rounded-lg bg-[#e5484d] text-white font-bold flex items-center justify-center font-serif">
             U
           </div>
           <div>
             <div className="font-serif font-bold text-base leading-none">UNB Wire</div>
-            <div className="text-[10px] text-[#b0b2bc] uppercase tracking-wider font-semibold">
+            <div className="text-[10px] text-[#646878] uppercase tracking-wider font-semibold">
               Client Portal
             </div>
           </div>
@@ -161,6 +168,9 @@ export default function NotificationsPage() {
         <div className="ml-auto flex items-center gap-4 text-xs font-semibold">
           <Link href="/account" className="text-[#4b4e5c] hover:text-[#16204a]">
             My Account
+          </Link>
+          <Link href="/ftp" className="text-[#4b4e5c] hover:text-[#16204a]">
+            FTP delivery
           </Link>
           <Link href="/" className="text-[#4b4e5c] hover:text-[#16204a]">
             ← Back to wire feed
@@ -191,14 +201,33 @@ export default function NotificationsPage() {
                 Mark all read
               </button>
             )}
-            {notifications.length > 0 && (
+            {notifications.length > 0 && !confirmClearAll && (
               <button
                 type="button"
-                onClick={handleClearAll}
-                className="px-3 py-1.5 rounded-lg border border-[#d9d7cf] bg-white text-xs font-semibold text-[#7c7f8c] hover:text-[#e5484d] hover:border-[#e5484d] transition-colors"
+                onClick={() => setConfirmClearAll(true)}
+                className="px-3 py-1.5 rounded-lg border border-[#d9d7cf] bg-white text-xs font-semibold text-[#646878] hover:text-[#e5484d] hover:border-[#e5484d] transition-colors cursor-pointer"
               >
                 Clear all
               </button>
+            )}
+            {notifications.length > 0 && confirmClearAll && (
+              <div className="inline-flex items-center gap-2 rounded-lg border border-[#f0c9ca] bg-[#fff5f5] px-3 py-1.5 text-xs">
+                <span className="font-semibold text-[#d13438]">Clear all?</span>
+                <button
+                  type="button"
+                  onClick={handleClearAll}
+                  className="font-bold text-[#d13438] hover:underline cursor-pointer"
+                >
+                  Confirm
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearAll(false)}
+                  className="font-semibold text-[#4b4e5c] hover:underline cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
             )}
           </div>
         </div>
@@ -210,13 +239,14 @@ export default function NotificationsPage() {
             onClick={() => {
               if (filter !== "all") {
                 setLoading(true);
+                setPage(1);
                 setFilter("all");
               }
             }}
             className={`px-3 py-1 rounded-full text-xs font-semibold transition-colors ${
               filter === "all"
                 ? "bg-[#16204a] text-white"
-                : "text-[#7c7f8c] hover:text-[#16204a] hover:bg-white"
+                : "text-[#646878] hover:text-[#16204a] hover:bg-white"
             }`}
           >
             All Notifications
@@ -226,6 +256,7 @@ export default function NotificationsPage() {
             onClick={() => {
               if (filter !== "unread") {
                 setLoading(true);
+                setPage(1);
                 setFilter("unread");
               }
             }}
@@ -255,8 +286,9 @@ export default function NotificationsPage() {
 
         {/* Notification List */}
         {loading ? (
-          <div className="py-16 text-center text-sm text-[#7c7f8c]">
-            Loading notifications…
+          <div className="py-16 flex flex-col items-center justify-center gap-3">
+            <div className="w-7 h-7 border-2 border-[#16204a] border-t-transparent rounded-full animate-spin" />
+            <span className="text-xs text-[#646878] font-medium">Loading notifications…</span>
           </div>
         ) : notifications.length === 0 ? (
           <div className="py-16 text-center bg-white rounded-xl border border-[#eceae5] p-8">
@@ -324,9 +356,13 @@ export default function NotificationsPage() {
                               {item.category}
                             </span>
                           )}
-                          <span className="text-[11px] text-[#b0b2bc]">·</span>
-                          <span className="text-[11px] text-[#7c7f8c]">
+                          <span className="text-[11px] text-[#646878]">·</span>
+                          <span className="text-[11px] text-[#646878]">
                             {formatTime(item.created_at)}
+                          </span>
+                          <span className="text-[11px] text-[#646878]">·</span>
+                          <span className="text-[11px] text-[#646878]">
+                            <LocalTime value={item.created_at} />
                           </span>
                         </div>
 
@@ -407,6 +443,38 @@ export default function NotificationsPage() {
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {lastPage > 1 && !loading && (
+          <div className="mt-6 flex items-center justify-between text-xs text-[#646878]">
+            <span>
+              Page <b>{page}</b> of <b>{lastPage}</b>
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={page <= 1}
+                onClick={() => {
+                  setLoading(true);
+                  setPage((p) => Math.max(1, p - 1));
+                }}
+                className="px-3 py-1.5 rounded-lg border border-[#d9d7cf] bg-white font-semibold text-[#16204a] disabled:opacity-40 cursor-pointer"
+              >
+                ← Previous
+              </button>
+              <button
+                type="button"
+                disabled={page >= lastPage}
+                onClick={() => {
+                  setLoading(true);
+                  setPage((p) => Math.min(lastPage, p + 1));
+                }}
+                className="px-3 py-1.5 rounded-lg border border-[#d9d7cf] bg-white font-semibold text-[#16204a] disabled:opacity-40 cursor-pointer"
+              >
+                Next →
+              </button>
+            </div>
           </div>
         )}
       </main>

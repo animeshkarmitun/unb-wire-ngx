@@ -1,8 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import React from "react";
-import { CAT_CLASS, GRADS, timeAgo } from "../../lib/format";
+import { CAT_CLASS, formatDualTime, GRADS, htmlToParagraphs, timeAgo } from "../../lib/format";
 import type { WireStory } from "../../app/types";
+import MediaThumb from "./MediaThumb";
 
 interface WireCardsViewProps {
   stories: WireStory[];
@@ -50,14 +52,15 @@ export default function WireCardsView({
         return (
           <div
             key={s.id}
-            className={`story${isLocked ? " locked" : ""}${isFresh ? " fresh" : ""}${
-              isSelected ? " selected" : ""
-            }`}
+            className={`story${isLocked ? " locked" : ""}${s.is_breaking ? " breaking" : ""}${
+              isFresh ? " fresh" : ""
+            }${isSelected ? " selected" : ""}`}
             data-id={s.id}
           >
             <label className="st-check">
               <input
                 type="checkbox"
+                aria-label={`Select story: ${s.headline}`}
                 checked={isSelected}
                 disabled={isLocked}
                 onChange={(e) => onToggleSelect(s.id, e.target.checked)}
@@ -66,16 +69,20 @@ export default function WireCardsView({
 
             <div className="st-main">
               <div className="st-meta">
+                {s.is_breaking && <span className="st-badge breaking">Breaking</span>}
+                {s.is_corrected && <span className="st-badge corrected">Corrected</span>}
                 <span className={`st-cat${catClass}`}>{s.category}</span>
-                <span className="st-time">
+                <span className="st-time" title={formatDualTime(s.published_at)}>
                   {typeof s.mins === "number" ? timeAgo(s.mins) : timeAgo(s.published_at)}
                 </span>
                 {s.ex === "you" && <span className="st-badge you">★ Exclusive to you</span>}
                 {s.has_video && !isLocked && <span className="st-badge vid">▶ Video</span>}
               </div>
 
-              <a
+              <button
+                type="button"
                 className="st-head"
+                disabled={isLocked}
                 onClick={() => {
                   if (!isLocked) onToggleExpand(s);
                 }}
@@ -86,7 +93,7 @@ export default function WireCardsView({
                     Archive
                   </span>
                 ) : null}
-              </a>
+              </button>
               <div className="st-brief">{s.brief}</div>
 
               {match === "tag" && (
@@ -103,9 +110,14 @@ export default function WireCardsView({
               <div className="st-sub">
                 <div className="st-tags">
                   {s.tags.map((tag) => (
-                    <span key={tag} className="st-tag" onClick={() => onSelectTag(tag)}>
+                    <button
+                      key={tag}
+                      type="button"
+                      className="st-tag"
+                      onClick={() => onSelectTag(tag)}
+                    >
                       #{tag}
-                    </span>
+                    </button>
                   ))}
                 </div>
 
@@ -158,15 +170,14 @@ export default function WireCardsView({
                     <b>Exclusive to another subscriber.</b> Full text, photos and video of this
                     story are not in your package.
                   </div>
-                  <button
+                  <a
                     className="lock-cta"
-                    type="button"
-                    onClick={(e) => {
-                      (e.target as HTMLButtonElement).textContent = "✓ Request sent";
-                    }}
+                    href={`mailto:subscription@unbnews.org?subject=${encodeURIComponent(
+                      `Access request: ${s.headline}`
+                    )}`}
                   >
-                    Add to package
-                  </button>
+                    Request access
+                  </a>
                 </div>
               ) : (
                 <>
@@ -251,66 +262,76 @@ export default function WireCardsView({
                       </button>
                     )}
                     {s.public_id && (
-                      <a
+                      <Link
                         className="st-btn"
                         href={`/story/${encodeURIComponent(s.public_id)}`}
                         style={{ marginLeft: "auto" }}
                       >
                         Open full story →
-                      </a>
+                      </Link>
                     )}
                   </div>
 
                   <div className={`st-body ${isExpanded ? "open" : ""}`} id={`body-${s.id}`}>
-                    {(s.body_html || s.brief)
-                      .replace(/<[^>]+>/g, "\n\n")
-                      .split("\n\n")
-                      .filter(Boolean)
-                      .map((p, pIdx) => (
-                        <p key={pIdx}>{p}</p>
-                      ))}
+                    {htmlToParagraphs(s.body_html || s.brief).map((p, pIdx) => (
+                      <p key={pIdx}>{p}</p>
+                    ))}
                     <p className="st-signoff">END/UNB/{s.id}</p>
 
-                    {(s.caps.length > 0 || s.has_video) && (
+                    {(s.caps.length > 0 || s.has_video || (s.media && s.media.length > 0)) && (
                       <div className="st-photos">
-                        {s.caps.map((c, i) => (
-                          <button
-                            key={i}
-                            type="button"
-                            className={`st-photo ${
-                              GRADS[((typeof s.id === "number" ? s.id : 1) + i) % 8]
-                            }`}
-                            title={c}
-                            onClick={() => onOpenLightbox(s, i)}
-                          >
-                            <svg
-                              viewBox="0 0 24 24"
-                              fill="none"
-                              strokeWidth="1.5"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                            >
-                              <rect x="3" y="3" width="18" height="18" rx="2" />
-                              <circle cx="8.5" cy="8.5" r="1.5" />
-                              <path d="m21 15-5-5L5 21" />
-                            </svg>
-                          </button>
-                        ))}
-                        {s.has_video && (
-                          <button
-                            type="button"
-                            className={`st-photo ${
-                              GRADS[((typeof s.id === "number" ? s.id : 1) + 5) % 8]
-                            }`}
-                            title="Video clip"
-                            onClick={() => onOpenLightbox(s, "video")}
-                          >
-                            <svg viewBox="0 0 24 24" fill="rgba(255,255,255,0.9)" stroke="none">
-                              <polygon points="7 4 20 12 7 20 7 4" />
-                            </svg>
-                            <span className="st-photo-dur">01:12</span>
-                          </button>
-                        )}
+                        {s.media && s.media.length > 0
+                          ? s.media.map((m, i) => (
+                              <button
+                                key={m.public_id || i}
+                                type="button"
+                                className={`st-photo ${
+                                  GRADS[((typeof s.id === "number" ? s.id : 1) + i) % 8]
+                                }`}
+                                title={m.caption || s.headline}
+                                onClick={() => onOpenLightbox(s, i)}
+                              >
+                                <MediaThumb
+                                  src={m.thumb_url || m.preview_url}
+                                  alt={m.caption || s.headline}
+                                  isVideo={m.kind === "video"}
+                                  iconClassName="w-6 h-6"
+                                />
+                                {m.kind === "video" && (
+                                  <span className="st-photo-dur">{m.dur || "Video"}</span>
+                                )}
+                              </button>
+                            ))
+                          : (
+                            <>
+                              {s.caps.map((c, i) => (
+                                <button
+                                  key={i}
+                                  type="button"
+                                  className={`st-photo ${
+                                    GRADS[((typeof s.id === "number" ? s.id : 1) + i) % 8]
+                                  }`}
+                                  title={c}
+                                  onClick={() => onOpenLightbox(s, i)}
+                                >
+                                  <MediaThumb src={null} alt={c} iconClassName="w-6 h-6" />
+                                </button>
+                              ))}
+                              {s.has_video && (
+                                <button
+                                  type="button"
+                                  className={`st-photo ${
+                                    GRADS[((typeof s.id === "number" ? s.id : 1) + 5) % 8]
+                                  }`}
+                                  title="Video clip"
+                                  onClick={() => onOpenLightbox(s, "video")}
+                                >
+                                  <MediaThumb src={null} alt="Video clip" isVideo iconClassName="w-6 h-6" />
+                                  <span className="st-photo-dur">Video</span>
+                                </button>
+                              )}
+                            </>
+                          )}
                       </div>
                     )}
 

@@ -25,6 +25,7 @@ Route::prefix('v1/portal')->middleware('resolve.client:required')->group(functio
 Route::prefix('v1/portal')->middleware('resolve.client:required,feed:read')->group(function () {
     Route::post('/search-token', [PortalController::class, 'searchToken'])->middleware('throttle:portal-search-token');
     Route::get('/feed', [PortalController::class, 'feed'])->middleware('throttle:portal-feed');
+    Route::get('/media', [PortalController::class, 'media'])->middleware('throttle:portal-feed');
     Route::get('/story/{publicId}', [PortalController::class, 'show'])->middleware('throttle:portal-story');
 });
 

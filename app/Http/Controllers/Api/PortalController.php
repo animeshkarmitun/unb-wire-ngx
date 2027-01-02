@@ -5,11 +5,13 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Client;
 use App\Models\ClientPackage;
+use App\Models\MediaAsset;
 use App\Models\Story;
 use App\Repositories\StoryRepository;
 use App\Services\Billing\QuotaService;
 use App\Services\Delivery\MediaEntitlementService;
 use App\Services\Download\DownloadGateService;
+use App\Services\Media\PresignedUrlService;
 use App\Services\Search\EntitlementResolver;
 use App\Services\Search\TenantTokenIssuer;
 use App\Support\FeedCache;
@@ -96,6 +98,7 @@ class PortalController extends Controller
 
             // COS-79: batch-resolve per-asset media entitlements for this page.
             $mediaSvc = app(MediaEntitlementService::class);
+            $presigned = app(PresignedUrlService::class);
             $stories = $q->orderBy('published_at', $sortDir)
                 ->orderBy('id', $sortDir)
                 ->forPage($page, $limit)
@@ -104,7 +107,7 @@ class PortalController extends Controller
             $linked = $mediaSvc->linkedPackageIds($stories->flatMap->media->pluck('id')->unique()->all());
             $activeIds = $mediaSvc->activePackageIds($client);
 
-            $stories = $stories->map(fn ($s) => self::formatStoryList($s, $mediaSvc, $linked, $activeIds, $ent, $client));
+            $stories = $stories->map(fn ($s) => self::formatStoryList($s, $mediaSvc, $linked, $activeIds, $ent, $client, $presigned));
 
             return [
                 'data' => $stories,
@@ -182,10 +185,11 @@ class PortalController extends Controller
 
             // COS-79: filter per-asset media entitlements for this client.
             $mediaSvc = app(MediaEntitlementService::class);
+            $presigned = app(PresignedUrlService::class);
             $linked = $mediaSvc->linkedPackageIds($s->media->pluck('id')->unique()->all());
             $activeIds = $mediaSvc->activePackageIds($client);
 
-            return ['data' => self::formatStoryDetail($s, $mediaSvc, $linked, $activeIds, $ent, $client), 'status' => 200];
+            return ['data' => self::formatStoryDetail($s, $mediaSvc, $linked, $activeIds, $ent, $client, $presigned), 'status' => 200];
         });
 
         return response()->json(
@@ -224,6 +228,189 @@ class PortalController extends Controller
         }
     }
 
+    public function media(Request $request, PresignedUrlService $presigned): JsonResponse
+    {
+        $client = $request->attributes->get('client');
+        $page = max(1, (int) $request->query('page', 1));
+        $limit = min(100, max(1, (int) $request->query('limit', $request->query('per_page', 24))));
+
+        $ent = $this->entitlementResolver->forClient($client);
+        $mediaSvc = app(MediaEntitlementService::class);
+        $activeIds = $mediaSvc->activePackageIds($client);
+
+        if ($activeIds === [] || (is_array($ent['media_kinds']) && $ent['media_kinds'] === [])) {
+            return response()->json([
+                'data' => [],
+                'meta' => [
+                    'current_page' => 1,
+                    'last_page' => 1,
+                    'per_page' => $limit,
+                    'total' => 0,
+                ],
+            ])->header('Cache-Control', 'private, max-age=30');
+        }
+
+        $q = MediaAsset::clientVisible()->with([
+            'category',
+            'photographer',
+            'stories' => fn ($sq) => $sq->where('status', 'published')
+                ->select('stories.id', 'stories.public_id', 'stories.headline'),
+        ]);
+
+        if (is_array($ent['media_kinds'])) {
+            $q->whereIn('kind', $ent['media_kinds']);
+        }
+        if (! empty($ent['category_ids'])) {
+            $q->where(fn ($sub) => $sub->whereNull('category_id')->orWhereIn('category_id', $ent['category_ids']));
+        }
+
+        // Enforce package add-on gating in the query so pagination totals remain accurate.
+        $q->where(function ($sub) use ($activeIds) {
+            $sub->whereDoesntHave('packages')
+                ->orWhereHas('packages', fn ($pq) => $pq->whereIn('packages.id', $activeIds));
+        });
+
+        $source = strtolower((string) $request->query('source', ''));
+        if ($source === 'ap') {
+            $q->whereRaw("(LOWER(COALESCE(source, '')) LIKE '%ap%' OR LOWER(COALESCE(credit_line, '')) LIKE '%ap%')");
+        } elseif ($source === 'unb') {
+            $q->whereRaw("NOT (LOWER(COALESCE(source, '')) LIKE '%ap%' OR LOWER(COALESCE(credit_line, '')) LIKE '%ap%')");
+        }
+
+        $kind = strtolower((string) $request->query('kind', ''));
+        if ($kind === 'photo') {
+            $q->whereIn('kind', ['photo', 'image']);
+        } elseif ($kind === 'video') {
+            $q->where('kind', 'video');
+        }
+
+        if ($request->filled('category') && $request->query('category') !== 'All') {
+            $cat = (string) $request->query('category');
+            $q->whereHas('category', fn ($c) => $c->where('name_en', $cat)->orWhere('slug', Str::slug($cat)));
+        }
+
+        if ($request->filled('since_days')) {
+            $days = max(1, min(365, (int) $request->query('since_days')));
+            $q->where('created_at', '>=', now()->subDays($days));
+        }
+
+        if ($request->filled('search')) {
+            $term = '%'.$request->query('search').'%';
+            $operator = DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+            $q->where(fn ($sub) => $sub->where('caption', $operator, $term)
+                ->orWhere('title', $operator, $term)
+                ->orWhere('credit_line', $operator, $term)
+                ->orWhere('location_city', $operator, $term)
+                ->orWhere('location_country', $operator, $term));
+        }
+
+        $sort = (string) $request->query('sort', 'new');
+        if ($sort === 'popular') {
+            $q->orderByDesc('download_count')->orderByDesc('created_at');
+        } elseif ($sort === 'old') {
+            $q->orderBy('created_at', 'asc')->orderBy('id', 'asc');
+        } else {
+            $q->orderByDesc('created_at')->orderByDesc('id');
+        }
+
+        $total = (clone $q)->count();
+        $lastPage = max(1, (int) ceil($total / $limit));
+
+        $assets = $q->forPage($page, $limit)->get();
+        $linked = $mediaSvc->linkedPackageIds($assets->pluck('id')->all());
+        $visibleAssets = $mediaSvc->visibleMediaForWithLinks($client, $assets, $linked, $activeIds, $ent);
+
+        $data = collect($visibleAssets)->map(function (MediaAsset $m) use ($presigned) {
+            $sourceStr = strtolower((string) ($m->source ?? ''));
+            $creditStr = strtolower((string) ($m->credit_line ?? ''));
+            $src = (str_contains($sourceStr, 'ap') || str_contains($creditStr, 'ap')) ? 'ap' : 'unb';
+            $urls = self::signedMediaUrls($m, $presigned);
+            $story = $m->stories->first();
+            $loc = trim(implode(', ', array_filter([$m->location_city, $m->location_country])));
+            $dim = ($m->width && $m->height)
+                ? "{$m->width} × {$m->height}"
+                : (($m->kind === 'video' && $m->duration_ms) ? gmdate('i:s', (int) round($m->duration_ms / 1000)) : 'Original');
+
+            return [
+                'public_id' => $m->public_id,
+                'src' => $src,
+                'type' => $m->kind === 'video' ? 'video' : 'photo',
+                'cap' => $m->caption ?: ($m->title ?: 'UNB Media'),
+                'credit' => $m->credit_line ?: ($src === 'ap' ? 'Photo: AP' : 'Photo: UNB'),
+                'by' => $m->photographer?->name ?: ($m->credit_line ?: 'UNB'),
+                'date' => ($m->captured_at ?? $m->created_at)?->toIso8601String(),
+                'loc' => $loc,
+                'dim' => $dim,
+                'cat' => $m->category?->name_en ?? 'Bangladesh',
+                'ent' => 'inc',
+                'download_count' => (int) $m->download_count,
+                'thumb_url' => $urls['thumb_url'],
+                'preview_url' => $urls['preview_url'],
+                'story_public_id' => $story?->public_id,
+                'story_headline' => $story?->headline,
+            ];
+        })->values()->all();
+
+        return response()->json([
+            'data' => $data,
+            'meta' => [
+                'current_page' => $page,
+                'last_page' => $lastPage,
+                'per_page' => $limit,
+                'total' => $total,
+            ],
+        ])->header('Cache-Control', 'private, max-age=30');
+    }
+
+    /**
+     * @return array{thumb_url: ?string, preview_url: ?string}
+     */
+    private static function signedMediaUrls(MediaAsset $m, PresignedUrlService $presigned): array
+    {
+        $derivatives = is_array($m->derivatives) ? $m->derivatives : [];
+
+        $thumbVariant = null;
+        if (! empty($derivatives['thumb'])) {
+            $thumbVariant = 'thumb';
+        } elseif (! empty($derivatives['small'])) {
+            $thumbVariant = 'small';
+        } elseif (! empty($derivatives['medium'])) {
+            $thumbVariant = 'medium';
+        } elseif ($m->kind !== 'video' && ! empty($m->original_path)) {
+            $thumbVariant = 'original';
+        }
+
+        $previewVariant = null;
+        if ($m->kind === 'video') {
+            $previewVariant = ! empty($derivatives['thumb']) ? 'thumb' : null;
+        } elseif (! empty($derivatives['large'])) {
+            $previewVariant = 'large';
+        } elseif (! empty($derivatives['medium'])) {
+            $previewVariant = 'medium';
+        } elseif (! empty($m->original_path)) {
+            $previewVariant = 'original';
+        }
+
+        $sign = static function (?string $variant) use ($m, $presigned): ?string {
+            if ($variant === null) {
+                return null;
+            }
+            try {
+                return $presigned->forAsset($m, $variant, 15);
+            } catch (\Throwable) {
+                return null;
+            }
+        };
+
+        $thumbUrl = $sign($thumbVariant);
+        $previewUrl = $previewVariant === $thumbVariant ? $thumbUrl : $sign($previewVariant);
+
+        return [
+            'thumb_url' => $thumbUrl,
+            'preview_url' => $previewUrl,
+        ];
+    }
+
     private static function formatStoryList(
         $s,
         ?MediaEntitlementService $mediaSvc = null,
@@ -231,6 +418,7 @@ class PortalController extends Controller
         array $activeIds = [],
         ?array $entitlement = null,
         ?Client $client = null,
+        ?PresignedUrlService $presigned = null,
     ): array {
         $media = collect($s->media);
         if ($mediaSvc !== null && $client !== null) {
@@ -248,6 +436,8 @@ class PortalController extends Controller
             $media = $media->filter(fn ($m) => in_array($m->id, $allowed, true) || $m->pivot?->role === 'body');
         }
 
+        $presigned ??= app(PresignedUrlService::class);
+
         return [
             'public_id' => $s->public_id,
             'headline' => $s->headline,
@@ -263,12 +453,18 @@ class PortalController extends Controller
             'is_breaking' => (bool) $s->is_breaking,
             'tags' => $s->tags->pluck('name')->values()->all(),
             'caps' => $media->reject(fn ($m) => $m->isEmbargoed() || $m->pivot?->role === 'body')->pluck('caption')->filter()->values()->all(),
-            'media' => $media->reject(fn ($m) => $m->isEmbargoed() || $m->pivot?->role === 'body')->values()->map(fn ($m) => [
-                'public_id' => $m->public_id,
-                'caption' => $m->caption ?: $m->title,
-                'kind' => $m->kind,
-                'credit' => $m->credit_line ?: 'UNB',
-            ])->values()->all(),
+            'media' => $media->reject(fn ($m) => $m->isEmbargoed() || $m->pivot?->role === 'body')->values()->map(function ($m) use ($presigned) {
+                $urls = self::signedMediaUrls($m, $presigned);
+
+                return [
+                    'public_id' => $m->public_id,
+                    'caption' => $m->caption ?: $m->title,
+                    'kind' => $m->kind,
+                    'credit' => $m->credit_line ?: 'UNB',
+                    'thumb_url' => $urls['thumb_url'],
+                    'preview_url' => $urls['preview_url'],
+                ];
+            })->values()->all(),
             'has_video' => $media->reject(fn ($m) => $m->isEmbargoed())->where('kind', 'video')->isNotEmpty(),
         ];
     }
@@ -280,8 +476,9 @@ class PortalController extends Controller
         array $activeIds = [],
         ?array $entitlement = null,
         ?Client $client = null,
+        ?PresignedUrlService $presigned = null,
     ): array {
-        return array_merge(self::formatStoryList($s, $mediaSvc, $linked, $activeIds, $entitlement, $client), [
+        return array_merge(self::formatStoryList($s, $mediaSvc, $linked, $activeIds, $entitlement, $client, $presigned), [
             'body_html' => $s->body_html,
         ]);
     }

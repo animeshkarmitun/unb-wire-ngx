@@ -11,9 +11,10 @@ import {
   setPortalToken,
 } from "../lib/auth";
 import { ADMIN_URL, LARAVEL_API_BASE as LARAVEL_BASE } from "../lib/config";
-import { downloadMedia } from "../lib/download";
+import { downloadMedia, exportMediaZip } from "../lib/download";
 import { createEcho } from "../lib/echo";
 import { GRADS, saveBlob, storyPlain, wordDoc, xmlBundle } from "../lib/format";
+import { searchStories } from "../lib/search";
 import { CLIENT_INFO } from "../lib/mockData";
 import ForgotPasswordModal from "../components/ForgotPasswordModal";
 import LoginModal from "../components/LoginModal";
@@ -56,10 +57,13 @@ interface FeedApiStory {
   category?: string;
   language?: string;
   published_at?: string;
+  corrected_at?: string | null;
+  is_corrected?: boolean;
   status?: string;
   is_breaking?: boolean;
   has_video?: boolean;
   headline?: string;
+  sub_head?: string;
   brief?: string;
   body_html?: string;
   tags?: string[];
@@ -86,6 +90,7 @@ function isClientContext(info: PortalLoginUserInfo): info is ClientContext {
 export default function ClientPortal() {
   // ===== Master State =====
   const [clientInfo, setClientInfo] = useState<ClientContext | null>(null);
+  const [authType, setAuthType] = useState<"portal" | "apikey" | null>(null);
   const [savedSearches, setSavedSearches] = useState<SavedSearch[]>([]);
   const [recentDownloads, setRecentDownloads] = useState<RecentDownload[]>([]);
   const [ftpDeliveryEnabled, setFtpDeliveryEnabled] = useState<boolean>(false);
@@ -111,12 +116,16 @@ export default function ClientPortal() {
   const [filterDate, setFilterDate] = useState<string>("all");
   const [filterMedia, setFilterMedia] = useState<string>("all");
   const [filterExclusive, setFilterExclusive] = useState<boolean>(false);
+  const [filterLang, setFilterLang] = useState<"all" | "en" | "bn">("all");
+  const [filterBreaking, setFilterBreaking] = useState<boolean>(false);
   const [sortOrder, setSortOrder] = useState<"new" | "old">("new");
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [totalPages, setTotalPages] = useState<number>(1);
   const [totalStories, setTotalStories] = useState<number>(0);
   const [perPage, setPerPage] = useState<number>(20);
   const [loadingFeed, setLoadingFeed] = useState<boolean>(false);
+  const [feedError, setFeedError] = useState<string | null>(null);
+  const [feedReloadKey, setFeedReloadKey] = useState<number>(0);
 
   // Cross-tab Media Library search query (set from UNB Photos Collections cards)
   const [mlSearch, setMlSearch] = useState<string>("");
@@ -212,6 +221,7 @@ export default function ClientPortal() {
   const handleLoginSuccess = useCallback(
     async (key: string, info: PortalLoginUserInfo, authType: "portal" | "apikey") => {
       setMediaQuotaUsedDelta(0);
+      setAuthType(authType);
       if (authType === "portal") {
         setPortalToken(key);
         const portalUser = info && !isClientContext(info) ? info : null;
@@ -291,6 +301,7 @@ export default function ClientPortal() {
     clearPortalToken();
     clearApiKey();
     setClientInfo(null);
+    setAuthType(null);
     setStories([]);
     setTotalStories(0);
     setTotalPages(1);
@@ -320,6 +331,7 @@ export default function ClientPortal() {
           if (!active) return;
           if (data?.client) {
             setClientInfo(data.client);
+            setAuthType("portal");
             if (Array.isArray(data.saved_searches)) setSavedSearches(data.saved_searches);
             setFtpDeliveryEnabled(Boolean(data.features?.ftp_delivery));
           } else {
@@ -350,6 +362,7 @@ export default function ClientPortal() {
           if (!active) return;
           if (data?.client) {
             setClientInfo(data.client);
+            setAuthType("apikey");
             if (Array.isArray(data.saved_searches)) setSavedSearches(data.saved_searches);
             setFtpDeliveryEnabled(Boolean(data.features?.ftp_delivery));
           } else {
@@ -426,33 +439,104 @@ export default function ClientPortal() {
     if (filterMedia && filterMedia !== "all") {
       params.set("media", filterMedia);
     }
+    if (filterLang !== "all") {
+      params.set("language", filterLang);
+    }
+    if (filterBreaking) {
+      params.set("is_breaking", "1");
+    }
     if (sortOrder === "old") {
       params.set("sort", "old");
     }
 
     const controller = new AbortController();
-    const timer = setTimeout(() => {
+    const timer = setTimeout(async () => {
       setLoadingFeed(true);
+      setFeedError(null);
+
+      // Try browser-direct Meilisearch first for fast full-text + archive search.
+      const canUseMeili =
+        q.length >= 2 &&
+        currentPage === 1 &&
+        filterDate === "all" &&
+        filterMedia === "all" &&
+        !filterBreaking;
+
+      if (canUseMeili) {
+        const filters: string[] = [];
+        if (selectedCat && selectedCat !== "All") {
+          filters.push(`category = "${selectedCat.replace(/"/g, '\\"')}"`);
+        }
+        if (filterLang !== "all") {
+          filters.push(`language = "${filterLang}"`);
+        }
+        const hits = await searchStories(q, filters.length > 0 ? filters.join(" AND ") : undefined);
+        if (controller.signal.aborted) return;
+        if (hits !== null) {
+          const mappedHits: WireStory[] = hits.map((h, idx) => ({
+            id: String(h.public_id ?? h.id ?? `ms_${idx}`),
+            public_id: String(h.public_id ?? h.id ?? `ms_${idx}`),
+            category: String(h.category ?? "Bangladesh"),
+            language: String(h.language ?? "en"),
+            published_at: String(h.published_at ?? new Date().toISOString()),
+            corrected_at: typeof h.corrected_at === "string" ? h.corrected_at : null,
+            is_corrected: Boolean(h.is_corrected),
+            status: String(h.status ?? "published"),
+            is_breaking: Boolean(h.is_breaking),
+            ex: null,
+            has_video: Boolean(h.has_video),
+            headline: String(h.headline ?? ""),
+            sub_head: typeof h.sub_head === "string" ? h.sub_head : undefined,
+            brief: String(h.brief ?? h.summary ?? ""),
+            body_html: typeof h.body_html === "string" ? h.body_html : `<p>${String(h.brief ?? h.summary ?? "")}</p>`,
+            tags: Array.isArray(h.tags) ? h.tags.map(String) : ["news", "unb"],
+            caps: Array.isArray(h.caps) ? h.caps.map(String) : [],
+            media: Array.isArray(h.media) ? (h.media as WireMedia[]) : [],
+            from_archive: Boolean(h.from_archive),
+          }));
+
+          if (sortOrder === "old") {
+            mappedHits.sort(
+              (a, b) => new Date(a.published_at).getTime() - new Date(b.published_at).getTime()
+            );
+          }
+
+          setStories(mappedHits);
+          setTotalStories(mappedHits.length);
+          setTotalPages(1);
+          setFeedError(null);
+          setLoadingFeed(false);
+          return;
+        }
+      }
+
       fetch(`${LARAVEL_BASE}/api/v1/portal/feed?${params.toString()}`, {
         headers: { ...combinedAuthHeaders() },
         signal: controller.signal,
       })
-        .then((res) => (res.ok ? (res.json() as Promise<FeedApiResponse>) : null))
+        .then(async (res) => {
+          if (!res.ok) {
+            throw new Error(`Feed request failed (${res.status})`);
+          }
+          return (await res.json()) as FeedApiResponse;
+        })
         .then((data) => {
           if (controller.signal.aborted) return;
           if (data && Array.isArray(data.data)) {
             const liveStories: WireStory[] = data.data.map((item, idx) => ({
               id: item.public_id || `live_${idx}`,
               public_id: item.public_id || `live_${idx}`,
-              mins: 5,
               category: item.category || "Bangladesh",
               language: item.language || "en",
               published_at: item.published_at || new Date().toISOString(),
+              corrected_at: item.corrected_at ?? null,
+              is_corrected: Boolean(item.is_corrected),
               status: item.status || "published",
               is_breaking: Boolean(item.is_breaking),
               ex: null,
               has_video: Boolean(item.has_video),
               headline: item.headline || "",
+              sub_head: item.sub_head,
               brief: item.brief || "",
               body_html: item.body_html || `<p>${item.brief || ""}</p>`,
               tags: item.tags || ["news", "unb"],
@@ -461,6 +545,7 @@ export default function ClientPortal() {
             }));
 
             setStories(liveStories);
+            setFeedError(null);
 
             if (data.meta) {
               setCurrentPage(data.meta.current_page || 1);
@@ -474,6 +559,7 @@ export default function ClientPortal() {
         })
         .catch((err: unknown) => {
           if (!(err instanceof Error && err.name === "AbortError")) {
+            setFeedError("Could not load stories from the wire server. Please try again.");
             setStories([]);
           }
         })
@@ -486,7 +572,7 @@ export default function ClientPortal() {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [clientInfo, currentPage, perPage, selectedCat, searchQuery, filterDate, filterMedia, sortOrder]);
+  }, [clientInfo, currentPage, perPage, selectedCat, searchQuery, filterDate, filterMedia, filterLang, filterBreaking, sortOrder, feedReloadKey]);
 
   // ===== Shared Story & Navigation Helpers =====
   const trackDownload = useCallback((label: string) => {
@@ -515,28 +601,36 @@ export default function ClientPortal() {
 
   const downloadXmlSingle = useCallback(
     (s: WireStory, key: string) => {
-      saveBlob(xmlBundle([s]), `unb-${s.id}.xml`, "application/xml");
+      saveBlob(xmlBundle([s], clientInfo?.name), `unb-${s.id}.xml`, "application/xml");
       trackDownload(`${s.headline.slice(0, 34)}… (XML)`);
       flash(key, "Saved");
     },
-    [trackDownload, flash]
+    [clientInfo?.name, trackDownload, flash]
   );
 
   const downloadPhotoZip = useCallback(
     async (s: WireStory, key: string) => {
+      const ids = (s.media ?? []).map((m) => m.public_id).filter(Boolean);
+      if (ids.length === 0) {
+        flash(key, "No photos");
+        return;
+      }
       flash(key, "Downloading…");
       try {
-        const items = s.media ?? [];
-        if (items.length === 0) {
-          flash(key, "No photos");
-          return;
-        }
-        for (const m of items) {
-          if (m.public_id) {
-            await downloadMedia(m.public_id, "original");
+        if (ids.length === 1) {
+          await downloadMedia(ids[0], "original");
+        } else {
+          try {
+            const status = await exportMediaZip(ids, "original");
+            if (status === "queued") {
+              flash(key, "Queued");
+              return;
+            }
+          } catch {
+            await downloadMedia(ids[0], "original");
           }
         }
-        trackDownload(`${s.headline.slice(0, 28)}… (Photos, ${items.length})`);
+        trackDownload(`${s.headline.slice(0, 28)}… (Photos, ${ids.length})`);
         flash(key, "Saved");
       } catch {
         flash(key, "Failed");
@@ -546,21 +640,44 @@ export default function ClientPortal() {
   );
 
   const openLightboxForStory = useCallback((s: WireStory, startIndex: number | "video") => {
-    const items: LightboxItem[] = s.caps.map((c, i) => ({
-      type: "photo",
-      grad: GRADS[((typeof s.id === "number" ? s.id : 1) + i) % 8],
-      cap: c,
-      i,
-    }));
-    if (s.has_video) {
-      items.push({
-        type: "video",
-        grad: GRADS[((typeof s.id === "number" ? s.id : 1) + 5) % 8],
-        cap: "Video clip · 01:12 — UNB video",
+    const items: LightboxItem[] = [];
+    if (Array.isArray(s.media) && s.media.length > 0) {
+      s.media.forEach((m, i) => {
+        items.push({
+          type: m.kind === "video" ? "video" : "photo",
+          grad: GRADS[((typeof s.id === "number" ? s.id : 1) + i) % 8],
+          cap: m.caption || s.headline,
+          i,
+          publicId: m.public_id,
+          thumb_url: m.thumb_url ?? null,
+          preview_url: m.preview_url ?? null,
+        });
       });
+    } else {
+      s.caps.forEach((c, i) => {
+        items.push({
+          type: "photo",
+          grad: GRADS[((typeof s.id === "number" ? s.id : 1) + i) % 8],
+          cap: c,
+          i,
+        });
+      });
+      if (s.has_video) {
+        items.push({
+          type: "video",
+          grad: GRADS[((typeof s.id === "number" ? s.id : 1) + 5) % 8],
+          cap: "Video clip · 01:12 — UNB video",
+        });
+      }
     }
     if (!items.length) return;
-    const idx = startIndex === "video" ? items.length - 1 : startIndex;
+    const idx =
+      startIndex === "video"
+        ? Math.max(
+            0,
+            items.findIndex((item) => item.type === "video")
+          )
+        : startIndex;
     setLightbox({
       open: true,
       storyId: s.id,
@@ -592,10 +709,24 @@ export default function ClientPortal() {
     setFilterDate("all");
     setFilterMedia("all");
     setFilterExclusive(false);
+    setFilterLang("all");
+    setFilterBreaking(false);
     setSelectedCat("All");
     setSearchQuery("");
     setSortOrder("new");
     setCurrentPage(1);
+  }, []);
+
+  const activeSidebarFilters =
+    (filterDate !== "all" ? 1 : 0) +
+    (filterMedia !== "all" ? 1 : 0) +
+    (filterExclusive ? 1 : 0);
+
+  const handleOpenDownloads = useCallback(() => {
+    setRailHidden(false);
+    setTimeout(() => {
+      document.getElementById("downloads")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 80);
   }, []);
 
   return (
@@ -605,7 +736,10 @@ export default function ClientPortal() {
         mediaQuota={mediaQuota}
         unreadNotifCount={unreadNotifCount}
         ftpDeliveryEnabled={ftpDeliveryEnabled}
+        isApiKeySession={authType === "apikey"}
+        wsStatus={wsStatus}
         adminUrl={ADMIN_URL}
+        onOpenDownloads={handleOpenDownloads}
         onLogout={handleLogout}
       />
 
@@ -639,6 +773,7 @@ export default function ClientPortal() {
             savedSearches={savedSearches}
             onSelectSavedSearch={setSearchQuery}
             recentDownloads={recentDownloads}
+            onCloseRail={() => setRailHidden(true)}
           />
 
           <main>
@@ -647,6 +782,8 @@ export default function ClientPortal() {
                 className={`rail-toggle ${!railHidden ? "active" : ""}`}
                 id="railToggle"
                 type="button"
+                aria-label={railHidden ? "Show account and filters" : "Hide account and filters"}
+                aria-expanded={!railHidden}
                 title={railHidden ? "Show account & filters" : "Hide account & filters"}
                 onClick={() => setRailHidden((h) => !h)}
               >
@@ -660,6 +797,11 @@ export default function ClientPortal() {
                   <rect x="3" y="3" width="18" height="18" rx="2" />
                   <line x1="9" y1="3" x2="9" y2="21" />
                 </svg>
+                {railHidden && activeSidebarFilters > 0 && (
+                  <span className="rail-toggle-badge" aria-label={`${activeSidebarFilters} active filters`}>
+                    {activeSidebarFilters}
+                  </span>
+                )}
               </button>
 
               <div className="feed-tabs">
@@ -796,6 +938,16 @@ export default function ClientPortal() {
               filterDate={filterDate}
               filterMedia={filterMedia}
               filterExclusive={filterExclusive}
+              filterLang={filterLang}
+              onFilterLangChange={(lang) => {
+                setFilterLang(lang);
+                setCurrentPage(1);
+              }}
+              filterBreaking={filterBreaking}
+              onFilterBreakingChange={(val) => {
+                setFilterBreaking(val);
+                setCurrentPage(1);
+              }}
               sortOrder={sortOrder}
               onSortOrderChange={setSortOrder}
               currentPage={currentPage}
@@ -805,8 +957,11 @@ export default function ClientPortal() {
               onPageChange={setCurrentPage}
               onPerPageChange={setPerPage}
               loadingFeed={loadingFeed}
+              feedError={feedError}
+              onRetryFeed={() => setFeedReloadKey((k) => k + 1)}
               flashStates={flashStates}
               onFlash={flash}
+              onTrackDownload={trackDownload}
               onLoadNewStories={handleLoadNewStories}
               onResetFilters={resetAllFilters}
               ensureStoryBody={ensureStoryBody}
@@ -844,6 +999,7 @@ export default function ClientPortal() {
 
       <AssetDetailModal
         asset={activeAsset}
+        clientName={clientInfo?.name}
         suppressEscape={lightbox.open}
         mediaQuota={mediaQuota}
         apCredits={apCredits}
@@ -874,7 +1030,9 @@ export default function ClientPortal() {
         onClose={() => setShowForgotPassword(false)}
         onBackToLogin={() => {
           setShowForgotPassword(false);
-          setShowLogin(true);
+          if (clientInfo) {
+            setShowLogin(true);
+          }
         }}
       />
     </>

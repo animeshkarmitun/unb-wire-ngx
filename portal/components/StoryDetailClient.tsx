@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import LocalTime from "./LocalTime";
+import MediaThumb from "./portal/MediaThumb";
 import { combinedAuthHeaders } from "../lib/auth";
 import { LARAVEL_API_BASE } from "../lib/config";
 import { downloadMedia } from "../lib/download";
@@ -20,6 +21,8 @@ interface StoryDetail {
   language?: string;
   published_at?: string | null;
   is_breaking?: boolean;
+  is_corrected?: boolean;
+  corrected_at?: string | null;
   tags?: string[];
   caps?: string[];
   media?: WireMedia[];
@@ -104,8 +107,9 @@ export default function StoryDetailClient({ id }: { id: string }) {
 
   if (state === "loading") {
     return (
-      <div className="max-w-[760px] mx-auto px-6 py-16 text-center text-sm text-[#7c7f8c]">
-        Loading dispatch...
+      <div className="min-h-[60vh] flex flex-col items-center justify-center gap-3">
+        <div className="w-7 h-7 border-2 border-[#16204a] border-t-transparent rounded-full animate-spin" />
+        <p className="text-xs text-[#646878] font-medium">Loading dispatch…</p>
       </div>
     );
   }
@@ -149,24 +153,35 @@ export default function StoryDetailClient({ id }: { id: string }) {
             <div className="text-[10px] text-[#b0b2bc] uppercase tracking-wider font-semibold">Client Portal</div>
           </div>
         </Link>
-        <div className="ml-auto flex items-center gap-3 text-xs">
-          <Link href="/" className="text-[#4b4e5c] hover:text-[#16204a] font-semibold">
+        <div className="ml-auto flex items-center gap-4 text-xs font-semibold">
+          <Link href="/notifications" className="text-[#4b4e5c] hover:text-[#16204a]">
+            Notifications
+          </Link>
+          <Link href="/account" className="text-[#4b4e5c] hover:text-[#16204a]">
+            My Account
+          </Link>
+          <Link href="/" className="text-[#4b4e5c] hover:text-[#16204a]">
             ← {t.back}
           </Link>
         </div>
       </header>
 
       <main className="max-w-[780px] mx-auto px-6 py-10">
-        <div className="flex items-center gap-2 mb-3">
+        <div className="flex flex-wrap items-center gap-2 mb-3">
           <span className="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[#fdecec] text-[#d13438]">
             {story.category}
           </span>
-          <span className="text-xs text-[#b0b2bc]">
+          <span className="text-xs text-[#646878]">
             {story.published_at ? <LocalTime value={story.published_at} locale={story.language === "bn" ? "bn-BD" : undefined} /> : t.published}
           </span>
           {story.is_breaking && (
             <span className="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-red-600 text-white animate-pulse">
               {t.breaking}
+            </span>
+          )}
+          {story.is_corrected && (
+            <span className="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-amber-100 text-amber-800">
+              {t.corrected}
             </span>
           )}
         </div>
@@ -180,10 +195,10 @@ export default function StoryDetailClient({ id }: { id: string }) {
             className="px-3 py-1.5 rounded-lg border border-[#e3e1da] bg-white text-xs font-semibold text-[#4b4e5c] hover:border-[#16204a] hover:text-[#16204a] cursor-pointer"
             onClick={() => {
               navigator.clipboard?.writeText(storyPlain(toWireStory(story))).catch(() => {});
-              flashMsg("Text copied");
+              flashMsg(t.copied);
             }}
           >
-            Copy text
+            {t.copyText}
           </button>
           <button
             type="button"
@@ -193,7 +208,7 @@ export default function StoryDetailClient({ id }: { id: string }) {
               flashMsg("Word downloaded");
             }}
           >
-            Download Word
+            {t.downloadWord}
           </button>
           <button
             type="button"
@@ -203,7 +218,7 @@ export default function StoryDetailClient({ id }: { id: string }) {
               flashMsg("XML downloaded");
             }}
           >
-            Download XML
+            {t.downloadXml}
           </button>
           {actionMsg && (
             <span className="text-xs font-semibold text-[#16a34a] ml-2">{actionMsg}</span>
@@ -229,17 +244,29 @@ export default function StoryDetailClient({ id }: { id: string }) {
 
         {((story.media && story.media.length > 0) || (story.caps && story.caps.length > 0)) && (
           <div className="mt-8 p-4 bg-white border border-[#eceae5] rounded-xl">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-[#b0b2bc] mb-3">
-              Attached wire media ({story.media?.length || story.caps?.length || 0})
+            <div className="text-[11px] font-bold uppercase tracking-wider text-[#646878] mb-3">
+              {t.attachedMedia} ({story.media?.length || story.caps?.length || 0})
             </div>
             <ul className="space-y-2.5 text-xs text-[#4b4e5c]">
               {story.media && story.media.length > 0
                 ? story.media.map((m, idx) => (
-                    <li key={m.public_id || idx} className="flex items-center justify-between gap-3">
-                      <div className="flex items-start gap-2 min-w-0">
-                        <span className="text-[#b0b2bc] font-mono">[{idx + 1}]</span>
-                        <span className="truncate">{m.caption || "UNB Media"}</span>
-                        {m.credit && <span className="text-[#b0b2bc] shrink-0">· {m.credit}</span>}
+                    <li key={m.public_id || idx} className="flex items-start justify-between gap-3">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        {Boolean(m.thumb_url || m.preview_url) && (
+                          <div className="w-12 h-9 rounded-md overflow-hidden bg-[#16204a]/10 shrink-0">
+                            <MediaThumb
+                              src={m.thumb_url || m.preview_url}
+                              alt={m.caption || "UNB Media"}
+                              isVideo={m.kind === "video"}
+                              iconClassName="w-4 h-4"
+                            />
+                          </div>
+                        )}
+                        <span className="text-[#646878] font-mono shrink-0">[{idx + 1}]</span>
+                        <div className="min-w-0 leading-relaxed">
+                          <span>{m.caption || "UNB Media"}</span>
+                          {m.credit && <span className="text-[#646878]"> · {m.credit}</span>}
+                        </div>
                       </div>
                       {m.public_id && (
                         <button
@@ -254,7 +281,7 @@ export default function StoryDetailClient({ id }: { id: string }) {
                           }}
                           className="shrink-0 px-2.5 py-1 rounded-md border border-[#d9d7cf] bg-[#faf9f6] text-[11px] font-semibold text-[#16204a] hover:bg-[#16204a] hover:text-white transition-colors cursor-pointer"
                         >
-                          Download
+                          {t.download}
                         </button>
                       )}
                     </li>

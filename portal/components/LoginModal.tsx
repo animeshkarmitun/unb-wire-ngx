@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import ForgotPasswordModal from './ForgotPasswordModal';
 import { LARAVEL_API_BASE } from '../lib/config';
 import type { PortalLoginUserInfo } from '../app/types';
@@ -18,13 +18,26 @@ export default function LoginModal({
   const [apiKey, setApiKeyValue] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [showForgotPassword, setShowForgotPassword] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen || showForgotPassword) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, showForgotPassword, onClose]);
 
   if (!isOpen) return null;
 
   const handleEmailLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim() || !password.trim()) return;
+    if (!email.trim() || !password.trim()) {
+      setError('Please enter both your email address and password.');
+      return;
+    }
 
     setLoading(true);
     setError('');
@@ -55,7 +68,10 @@ export default function LoginModal({
 
   const handleApiKeyLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!apiKey.trim()) return;
+    if (!apiKey.trim()) {
+      setError('Please enter your client API key.');
+      return;
+    }
 
     setLoading(true);
     setError('');
@@ -99,7 +115,15 @@ export default function LoginModal({
   }
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="loginModalTitle"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div className="relative w-full max-w-md bg-white rounded-2xl shadow-2xl border border-gray-100 p-6 md:p-8 text-[#16204a] animate-in fade-in zoom-in-95 duration-150">
         <button
           type="button"
@@ -117,7 +141,7 @@ export default function LoginModal({
             U
           </div>
           <div>
-            <h2 className="text-lg font-bold text-[#16204a]">Client Login</h2>
+            <h2 id="loginModalTitle" className="text-lg font-bold text-[#16204a]">Client Login</h2>
             <p className="text-xs text-[#7c7f8c]">UNB Wire Media Partner Portal</p>
           </div>
         </div>
@@ -181,14 +205,24 @@ export default function LoginModal({
                   Forgot password?
                 </button>
               </div>
-              <input
-                type="password"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#16204a]/20 focus:border-[#16204a] transition-all bg-white text-gray-900 placeholder:text-gray-400"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                disabled={loading}
-              />
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  className="w-full px-3.5 py-2.5 pr-14 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#16204a]/20 focus:border-[#16204a] transition-all bg-white text-gray-900 placeholder:text-gray-400"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  disabled={loading}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#646878] hover:text-[#16204a] cursor-pointer"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? 'Hide' : 'Show'}
+                </button>
+              </div>
             </div>
 
             <div className="pt-2 flex items-center justify-end gap-3">

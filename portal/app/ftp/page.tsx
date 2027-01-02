@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
+import LocalTime from "../../components/LocalTime";
 import { getApiErrorMessage, portalFetch, type PortalApiError } from "../../lib/api";
 
 interface FtpChannel {
@@ -58,6 +59,7 @@ export default function FtpPage() {
 
   const [testing, setTesting] = useState(false);
   const [testMsg, setTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState(false);
 
   // FTP notifications
   const [ftpNotifs, setFtpNotifs] = useState<PortalNotification[]>([]);
@@ -199,6 +201,7 @@ export default function FtpPage() {
       setHasStoredPw(false);
       setHost("");
       setUsername("");
+      setConfirmRemove(false);
       setMsg(data.message || "Removed");
       setIsError(false);
     } catch (err: unknown) {
@@ -220,8 +223,9 @@ export default function FtpPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#faf9f6] flex items-center justify-center">
-        <p className="text-sm text-[#7c7f8c]">Loading FTP settings…</p>
+      <div className="min-h-screen bg-[#faf9f6] flex flex-col items-center justify-center gap-3">
+        <div className="w-7 h-7 border-2 border-[#16204a] border-t-transparent rounded-full animate-spin" />
+        <p className="text-xs text-[#646878] font-medium">Loading FTP settings…</p>
       </div>
     );
   }
@@ -303,12 +307,20 @@ export default function FtpPage() {
           <div className="w-8 h-8 rounded-lg bg-[#e5484d] text-white font-bold flex items-center justify-center font-serif">U</div>
           <div>
             <div className="font-serif font-bold text-base leading-none">UNB Wire</div>
-            <div className="text-[10px] text-[#b0b2bc] uppercase tracking-wider font-semibold">Client Portal</div>
+            <div className="text-[10px] text-[#646878] uppercase tracking-wider font-semibold">Client Portal</div>
           </div>
         </Link>
-        <Link href="/" className="ml-auto text-xs font-semibold text-[#4b4e5c] hover:text-[#16204a]">
-          ← Back to wire feed
-        </Link>
+        <div className="ml-auto flex items-center gap-4 text-xs font-semibold">
+          <Link href="/notifications" className="text-[#4b4e5c] hover:text-[#16204a]">
+            Notifications
+          </Link>
+          <Link href="/account" className="text-[#4b4e5c] hover:text-[#16204a]">
+            My Account
+          </Link>
+          <Link href="/" className="text-[#4b4e5c] hover:text-[#16204a]">
+            ← Back to wire feed
+          </Link>
+        </div>
       </header>
 
       <main className="max-w-[720px] mx-auto px-6 py-10">
@@ -347,9 +359,8 @@ export default function FtpPage() {
                 <div className="text-xs">
                   <span className="font-semibold text-[#16204a] capitalize">{channel.status}</span>
                   {channel.last_success_at && (
-                    <span className="text-[#7c7f8c]">
-                      {" "}· last success{" "}
-                      {new Date(channel.last_success_at).toLocaleString("en-GB", { timeZone: "Asia/Dhaka", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true })}
+                    <span className="text-[#646878]">
+                      {" "}· last success <LocalTime value={channel.last_success_at} />
                     </span>
                   )}
                   {channel.failure_count > 0 && (
@@ -364,8 +375,8 @@ export default function FtpPage() {
                 {channel ? "Channel settings" : "Add your FTP channel"}
               </h2>
               <div className="space-y-3">
-                <div className="grid grid-cols-3 gap-3">
-                  <div className="col-span-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="sm:col-span-2">
                     <label className="block text-xs text-[#7c7f8c] mb-1">Host</label>
                     <input
                       type="text"
@@ -388,7 +399,7 @@ export default function FtpPage() {
                     />
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs text-[#7c7f8c] mb-1">Username</label>
                     <input
@@ -465,15 +476,35 @@ export default function FtpPage() {
                       Resume delivery
                     </button>
                   )}
-                  {channel && (
+                  {channel && !confirmRemove && (
                     <button
                       type="button"
-                      onClick={removeChannel}
+                      onClick={() => setConfirmRemove(true)}
                       disabled={saving}
                       className="px-4 py-2 rounded-lg border border-[#f0c9ca] text-xs font-semibold text-[#d13438] disabled:opacity-50"
                     >
                       Remove
                     </button>
+                  )}
+                  {channel && confirmRemove && (
+                    <div className="inline-flex items-center gap-2 rounded-lg border border-[#f0c9ca] bg-[#fff5f5] px-3 py-1.5 text-xs">
+                      <span className="font-semibold text-[#d13438]">Remove channel?</span>
+                      <button
+                        type="button"
+                        onClick={removeChannel}
+                        disabled={saving}
+                        className="font-bold text-[#d13438] hover:underline cursor-pointer disabled:opacity-50"
+                      >
+                        Confirm
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmRemove(false)}
+                        className="font-semibold text-[#4b4e5c] hover:underline cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
                   )}
                 </div>
 
@@ -509,8 +540,8 @@ export default function FtpPage() {
                       <div className="text-sm font-semibold text-[#16204a]">{n.title}</div>
                       <div className="text-xs text-[#5d6172] mt-0.5">{n.message}</div>
                       <div className="flex items-center gap-3 mt-1.5">
-                        <span className="text-[11px] text-[#b0b2bc]">
-                          {new Date(n.created_at).toLocaleString("en-GB", { timeZone: "Asia/Dhaka", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true })}
+                        <span className="text-[11px] text-[#646878]">
+                          <LocalTime value={n.created_at} />
                         </span>
                         {n.public_id && (
                           <Link href={`/story/${n.public_id}`} className="text-[11px] font-semibold text-[#16204a] hover:underline">

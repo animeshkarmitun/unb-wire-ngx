@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import React from "react";
 import { CLIENT_INFO } from "../../lib/mockData";
 import type { ClientContext, PortalTab, RecentDownload, SavedSearch } from "../../app/types";
@@ -19,6 +20,7 @@ interface PortalSidebarProps {
   savedSearches: SavedSearch[];
   onSelectSavedSearch: (query: string) => void;
   recentDownloads: RecentDownload[];
+  onCloseRail?: () => void;
 }
 
 export default function PortalSidebar({
@@ -36,6 +38,7 @@ export default function PortalSidebar({
   savedSearches,
   onSelectSavedSearch,
   recentDownloads,
+  onCloseRail,
 }: PortalSidebarProps) {
   const info = clientInfo || CLIENT_INFO;
   const hasActivePlan = Boolean(info.tier);
@@ -48,6 +51,16 @@ export default function PortalSidebar({
 
   return (
     <aside>
+      {onCloseRail && (
+        <button
+          type="button"
+          className="rail-close-mobile"
+          aria-label="Close filters panel"
+          onClick={onCloseRail}
+        >
+          Close panel ✕
+        </button>
+      )}
       <div className="rail-card">
         <span className="sub-tier">{hasActivePlan ? `★ ${info.tier}` : "No active plan"}</span>
         <div className="sub-name">{info.name}</div>
@@ -92,7 +105,7 @@ export default function PortalSidebar({
           </>
         )}
         {ftpDeliveryEnabled && (
-          <a
+          <Link
             className="drop-item"
             href="/ftp"
             style={{ marginTop: "10px", paddingLeft: "0" }}
@@ -108,14 +121,16 @@ export default function PortalSidebar({
               <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
             </svg>
             Delivery settings (FTP) →
-          </a>
+          </Link>
         )}
       </div>
 
       <div className="rail-card" id="wireFiltersCard" hidden={tab !== "wire"}>
         <div className="rail-title">Filters</div>
         <div className="filter-group">
-          <label className="filter-label">Published</label>
+          <label className="filter-label" htmlFor="fDate">
+            Published
+          </label>
           <select
             className="select-input"
             id="fDate"
@@ -129,7 +144,9 @@ export default function PortalSidebar({
           </select>
         </div>
         <div className="filter-group">
-          <label className="filter-label">Media</label>
+          <label className="filter-label" htmlFor="fMedia">
+            Media
+          </label>
           <select
             className="select-input"
             id="fMedia"
@@ -167,8 +184,9 @@ export default function PortalSidebar({
         <div className="rail-card" id="savedSearchesCard" hidden={tab !== "wire"}>
           <div className="rail-title">Saved searches</div>
           {savedSearches.map((item) => (
-            <div
+            <button
               key={item.q}
+              type="button"
               className="saved-item"
               data-q={item.q}
               onClick={() => onSelectSavedSearch(item.q)}
@@ -186,12 +204,12 @@ export default function PortalSidebar({
                 </svg>
                 <span>{item.name}</span>
               </span>
-            </div>
+            </button>
           ))}
         </div>
       )}
 
-      <div className="rail-card">
+      <div className="rail-card" id="downloads">
         <div className="rail-title">My recent downloads</div>
         {recentDownloads.length === 0 ? (
           <p className="text-xs text-[#7c7f8c] py-1">No downloads yet in this session.</p>
